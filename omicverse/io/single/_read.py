@@ -23,8 +23,8 @@ def _log_rust_read(path: str, size_mb: float | None, elapsed: float) -> None:
     )
 
 
-def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512) -> bool:
-    r"""Quick probe: if ``X`` is a CSR/CSC matrix, are its minor indices sorted
+def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512, *, matrix_key="X") -> bool:
+    r"""Quick probe: if the selected dataset is a CSR/CSC matrix, are its minor indices sorted
     within each lane? anndata-rs panics on unsorted minor indices with a cryptic
     Rust stack trace, so we pre-flight using ``h5py``. Instead of many scattered
     lane reads (slow on networked storage) a few contiguous windows (head,
@@ -39,9 +39,9 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512) -> bool:
         return True
     try:
         with h5py.File(str(path), "r") as f:
-            if "X" not in f:
+            if matrix_key not in f:
                 return True
-            X = f["X"]
+            X = f[matrix_key]
             if not isinstance(X, h5py.Group):
                 return True
             enc = X.attrs.get("encoding-type", b"")
@@ -79,7 +79,7 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512) -> bool:
         return True
 
 
-def _read_h5ad_rust(path, check_sorted: bool = True, **kwargs):
+def _read_h5ad_rust(path, check_sorted: bool = True, *, layer=None, **kwargs):
     try:
         import anndataoom
     except ImportError:
@@ -89,15 +89,17 @@ def _read_h5ad_rust(path, check_sorted: bool = True, **kwargs):
             "ov.read(path, storage='memory')."
         ) from None
 
-    if check_sorted and not _h5ad_csr_sorted(path):
+    matrix_key = "X" if layer is None else f"layers/{layer}"
+    if check_sorted and not _h5ad_csr_sorted(path, matrix_key=matrix_key):
+        matrix_expr = "a.X" if layer is None else f"a.layers[{layer!r}]"
         raise ValueError(
-            f"Cannot read {path} with storage='disk': its sparse X matrix has "
+            f"Cannot read {path} with storage='disk': its sparse {matrix_key} matrix has "
             "unsorted minor indices, which anndata-rs rejects.\n"
             "Read it into memory instead with ov.read(path, storage='memory'), or "
             "rewrite it with sorted indices, e.g.:\n"
             "    import anndata as ad\n"
             f"    a = ad.read_h5ad('{path}')\n"
-            "    a.X.sort_indices()\n"
+            f"    {matrix_expr}.sort_indices()\n"
             "    a.write_h5ad('<fixed>.h5ad')\n"
             "Or use ov.utils.convert_adata_for_rust(a, output_file='<fixed>.h5ad')."
         )
@@ -110,6 +112,12 @@ def _read_h5ad_rust(path, check_sorted: bool = True, **kwargs):
 
     t0 = time.perf_counter()
     adata = anndataoom.read(str(path), **kwargs)
+    if layer is not None:
+        try:
+            adata.X = adata.layers[layer]
+        except Exception:
+            adata.close()
+            raise
     _log_rust_read(str(path), size_mb, time.perf_counter() - t0)
     return adata
 
@@ -203,9 +211,10 @@ def read(path, storage='memory', *, backend=None, check_sorted=True, **kwargs):
         contiguous windows of the file; pass ``False`` to skip it for files
         known to be sorted (saves time on network filesystems).
     **kwargs
-        Forwarded to the reader (``chunk_size`` and ``layer`` — read
-        ``layers[layer]`` as ``X`` — for GPU ``storage='disk'``;
-        ``pandas.read_csv`` options for tables).
+        With ``storage='disk'``, pass ``layer='counts'`` to read a named
+        layer as ``X``. The default reads the file's top-level ``X``. GPU
+        disk mode also accepts ``chunk_size``. Table options are forwarded
+        to ``pandas.read_csv``.
 
     Returns
     -------
@@ -248,10 +257,6 @@ def read(path, storage='memory', *, backend=None, check_sorted=True, **kwargs):
                 from ...pp._dask import read_h5ad as _read_h5ad_dask
                 return _read_h5ad_dask(path, **kwargs)
             kwargs.pop('chunk_size', None)
-            if kwargs.get('layer') is not None:
-                raise NotImplementedError(
-                    "layer= (read a layer as X) is available for storage='disk' in GPU mode")
-            kwargs.pop('layer', None)
             return _read_h5ad_rust(path, check_sorted=check_sorted, **kwargs)
         raise ValueError("storage must be 'memory' or 'disk'")
 

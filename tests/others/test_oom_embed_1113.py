@@ -149,7 +149,7 @@ def test_check_sorted_flag(tmp_path, monkeypatch):
     f = tmp_path / "x.h5ad"
     _write_csr(f)
     calls = []
-    monkeypatch.setattr(_read, "_h5ad_csr_sorted", lambda p: calls.append(p) or True)
+    monkeypatch.setattr(_read, "_h5ad_csr_sorted", lambda p, **kw: calls.append(p) or True)
     ov.read(str(f), storage="disk").close()
     ov.read(str(f), storage="disk", check_sorted=False).close()
     assert len(calls) == 1
