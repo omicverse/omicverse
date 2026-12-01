@@ -446,7 +446,8 @@ def _empty_meta(sparse, device, dtype):
     return sp.csr_matrix((0, 0), dtype=dtype) if sparse else np.empty((0, 0), dtype)
 
 
-def read_h5ad(path, *, chunk_size: int = 20_000, device: str | None = None, layer: str | None = None):
+def read_h5ad(path, *, chunk_size: int = 20_000, device: str | None = None,
+              layer: str | None = None, X_key: str | None = None):
     """Open an ``.h5ad`` with ``X`` as a Dask array of row blocks.
 
     Arguments:
@@ -454,12 +455,15 @@ def read_h5ad(path, *, chunk_size: int = 20_000, device: str | None = None, laye
         chunk_size: Cells per block.
         layer: Read ``layers[layer]`` as ``X`` (e.g. raw counts stored next to
             a normalised ``X``, as in the SEA-AD release).
+        X_key: Select ``X``, ``layers/<name>``, or ``raw/X``. The last uses
+            the gene index and metadata from ``raw/var``.
         device: ``'gpu'`` (blocks are cupyx CSR matrices; default when cupy is
             importable) or ``'cpu'`` (scipy CSR blocks).
 
     Returns:
-        AnnData with ``obs``, ``var`` and ``uns`` loaded and a lazy ``X``.
-        ``layers``, ``obsm``, ``obsp`` and ``raw`` are not read.
+        AnnData with a lazy ``X``, ``obs``, the selected gene metadata as
+        ``var``, and ``uns``. Selecting ``raw/X`` also reads ``raw/varm``
+        into ``varm`` when present.
     """
     import anndata
     import h5py
@@ -477,16 +481,18 @@ def read_h5ad(path, *, chunk_size: int = 20_000, device: str | None = None, laye
             device = "cpu"
     if device not in ("gpu", "cpu"):
         raise ValueError("device must be 'gpu' or 'cpu'")
-    key = "X" if layer is None else f"layers/{layer}"
+    from ..io.single._read import _resolve_disk_matrix_key
+    key = _resolve_disk_matrix_key(layer, X_key)
     src = _H5Source(path, key)
     n, m = src.shape
     with h5py.File(src.path, "r") as f:
         obs = read_elem(f["obs"])
-        var = read_elem(f["var"])
+        var = read_elem(f["raw/var" if key == "raw/X" else "var"])
+        varm = read_elem(f["raw/varm"]) if key == "raw/X" and "raw/varm" in f else None
         uns = read_elem(f["uns"]) if "uns" in f else {}
         indptr = f[key]["indptr"][:] if src.sparse else None
         skipped = [k for k in ("layers", "obsm", "obsp", "varm", "varp", "raw")
-                   if k in f and len(f[k])]
+                   if k in f and len(f[k]) and not (k == "raw" and key == "raw/X")]
     dtype = np.dtype(src.dtypes["data" if src.sparse else None])
     if dtype.kind != "f":
         dtype = np.dtype(np.float32)
@@ -500,9 +506,9 @@ def read_h5ad(path, *, chunk_size: int = 20_000, device: str | None = None, laye
             t = dask.delayed(_read_dense_block, pure=True)(src, r0, r1, device)
         blocks.append(da.from_delayed(t, shape=(r1 - r0, m), dtype=dtype, meta=meta))
     X = da.concatenate(blocks, axis=0) if blocks else da.zeros((0, m), dtype=dtype)
-    adata = anndata.AnnData(X=X, obs=obs, var=var, uns=uns)
+    adata = anndata.AnnData(X=X, obs=obs, var=var, varm=varm, uns=uns)
     if skipped:
-        print(f"storage='disk' (GPU) reads X, obs, var and uns; skipped: {', '.join(skipped)}")
+        print(f"storage='disk' (GPU) reads {key}, obs, gene metadata and uns; skipped: {', '.join(skipped)}")
     return adata
 
 

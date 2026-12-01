@@ -79,7 +79,127 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512, *, matri
         return True
 
 
-def _read_h5ad_rust(path, check_sorted: bool = True, *, layer=None, **kwargs):
+def _resolve_disk_matrix_key(layer, X_key):
+    if X_key is not None and layer is not None:
+        raise ValueError("Pass either layer or X_key, not both.")
+    if X_key is None:
+        if layer is None:
+            return "X"
+        if isinstance(layer, str) and layer and "/" not in layer:
+            return f"layers/{layer}"
+        raise ValueError("layer must be a nonempty layer name.")
+    if isinstance(X_key, str):
+        if X_key in ("X", "raw/X"):
+            return X_key
+        group, _, name = X_key.partition("/")
+        if group == "layers" and name and "/" not in name:
+            return X_key
+    raise ValueError("X_key must be 'X', 'raw/X', or 'layers/<name>'.")
+
+
+class _RawDiskMatrix:
+    """Slice raw/X independently of the backend's shared raw snapshot handle."""
+
+    _CSC_BLOCK_NNZ = 262_144
+
+    def __init__(self, path, shape, dtype, sparse_dataset):
+        self.path = os.path.abspath(path)
+        self.shape = shape
+        self.dtype = dtype
+        self.sparse_dataset = sparse_dataset
+
+    def __getitem__(self, index):
+        import h5py
+        import numpy as np
+        from scipy import sparse
+
+        with h5py.File(self.path, "r") as source:
+            matrix = source["raw/X"]
+            if not isinstance(matrix, h5py.Group):
+                return matrix[index]
+            backed = self.sparse_dataset(matrix)
+            if backed.format == "csr":
+                if isinstance(index, slice) and index.step in (None, 1):
+                    start, stop, _ = index.indices(self.shape[0])
+                    pointers = matrix["indptr"][start:stop + 1]
+                    span = slice(pointers[0], pointers[-1])
+                    return sparse.csr_matrix(
+                        (matrix["data"][span], matrix["indices"][span], pointers - pointers[0]),
+                        shape=(stop - start, self.shape[1]),
+                    )
+                return backed[index]
+            # AnnData's CSC row slicer first loads every requested column.
+            # Restrict each read to a block of columns before filtering rows.
+            pointers = matrix["indptr"][:]
+            blocks = []
+            block_nnz = 262_144
+            start = 0
+            while start < self.shape[1]:
+                stop = np.searchsorted(pointers, int(pointers[start]) + block_nnz, side="right") - 1
+                stop = min(self.shape[1], max(start + 1, stop))
+                if pointers[stop] - pointers[start] > block_nnz:
+                    # One unusually deep column can exceed the block budget.
+                    # Partition its nonzeros as well, retaining only selected rows.
+                    col = sparse.csc_matrix((self.shape[0], 1), dtype=self.dtype)[index]
+                    for lo in range(int(pointers[start]), int(pointers[stop]), block_nnz):
+                        hi = min(lo + block_nnz, pointers[stop])
+                        part = sparse.csc_matrix(
+                            (matrix["data"][lo:hi], matrix["indices"][lo:hi], [0, hi - lo]),
+                            shape=(self.shape[0], 1),
+                        )
+                        col = col + part[index]
+                    blocks.append(col)
+                else:
+                    blocks.append(backed[:, start:stop][index])
+                start = stop
+            if not blocks:
+                return sparse.csr_matrix((self.shape[0], 0), dtype=self.dtype)[index]
+            return sparse.hstack(blocks, format="csr")
+
+
+def _select_raw_matrix(adata, path):
+    """Promote raw/X and raw's annotations, retaining observation metadata."""
+    import tempfile
+    import weakref
+
+    import h5py
+    from anndataoom import BackedLayers
+    try:
+        from anndata.io import read_elem, sparse_dataset
+    except ImportError:  # anndata 0.10
+        from anndata.experimental import read_elem, sparse_dataset
+
+    with h5py.File(path, "r") as source:
+        for key in ("raw/X", "raw/var"):
+            if key not in source:
+                raise KeyError(f"{key} was not found in {path}")
+        matrix = source["raw/X"]
+        if isinstance(matrix, h5py.Group):
+            matrix = sparse_dataset(matrix)
+        var = read_elem(source["raw/var"])
+        if matrix.shape != (adata.n_obs, len(var)):
+            raise ValueError("raw/X shape must match obs and raw/var.")
+        varm = read_elem(source["raw/varm"]) if "raw/varm" in source else {}
+        backed = _RawDiskMatrix(path, matrix.shape, matrix.dtype, sparse_dataset)
+
+    # A temporary AnnDataOOM subset closes its shared .raw snapshot on GC.
+    # The promoted X must survive that close, including QC's in-place subsets.
+    if adata.raw is not None:
+        adata.raw.close()
+        adata.raw = None
+    # The public setter wraps the sliceable source and adopts both dimensions.
+    adata.X = backed
+    adata.var = var
+    adata.varm = varm
+    adata.varp = {}
+    adata.layers.close()
+    # Top-level layers (including any persisted sidecar) use the old gene axis.
+    scratch = tempfile.TemporaryDirectory(prefix="omicverse-raw-layers-")
+    adata.layers = BackedLayers(Path(scratch.name) / "raw", shape=backed.shape)
+    weakref.finalize(adata.layers, scratch.cleanup)
+
+
+def _read_h5ad_rust(path, check_sorted: bool = True, *, layer=None, X_key=None, **kwargs):
     try:
         import anndataoom
     except ImportError:
@@ -89,9 +209,12 @@ def _read_h5ad_rust(path, check_sorted: bool = True, *, layer=None, **kwargs):
             "ov.read(path, storage='memory')."
         ) from None
 
-    matrix_key = "X" if layer is None else f"layers/{layer}"
+    matrix_key = _resolve_disk_matrix_key(layer, X_key)
+    layer = matrix_key[7:] if matrix_key.startswith("layers/") else None
     if check_sorted and not _h5ad_csr_sorted(path, matrix_key=matrix_key):
         matrix_expr = "a.X" if layer is None else f"a.layers[{layer!r}]"
+        if matrix_key == "raw/X":
+            matrix_expr = "a.raw.X"
         raise ValueError(
             f"Cannot read {path} with storage='disk': its sparse {matrix_key} matrix has "
             "unsorted minor indices, which anndata-rs rejects.\n"
@@ -110,14 +233,39 @@ def _read_h5ad_rust(path, check_sorted: bool = True, *, layer=None, **kwargs):
     except OSError:
         size_mb = None
 
+    if layer is not None:
+        # AnnDataOOM also looks in a writable sidecar for missing layers.
+        # A read selector must resolve in the caller's original h5ad.
+        import h5py
+        with h5py.File(path, "r") as source:
+            if matrix_key not in source:
+                raise KeyError(f"Layer {layer!r} was not found in {path}")
+
     t0 = time.perf_counter()
     adata = anndataoom.read(str(path), **kwargs)
+    if matrix_key == "raw/X":
+        try:
+            _select_raw_matrix(adata, path)
+        except BaseException:
+            adata.close()
+            raise
     if layer is not None:
         try:
             adata.X = adata.layers[layer]
+            # The C++ backend otherwise guesses the HDF5 key from the first
+            # eight rows, which can be identical across different layers.
+            try:
+                from anndataoom_fast._view import register_root
+            except ModuleNotFoundError as exc:
+                if exc.name != "anndataoom_fast":
+                    raise
+            else:
+                register_root(adata.X, os.path.abspath(path), matrix_key)
         except Exception:
             adata.close()
             raise
+    if matrix_key != "X":
+        adata.X._ov_h5ad_key = matrix_key
     _log_rust_read(str(path), size_mb, time.perf_counter() - t0)
     return adata
 
@@ -206,13 +354,16 @@ def read(path, storage='memory', *, backend=None, check_sorted=True, **kwargs):
         Deprecated spelling: ``'python'`` = ``storage='memory'``, ``'rust'`` =
         AnnDataOOM whatever the mode.
     check_sorted : bool, default=True
-        ``storage='disk'`` only: pre-flight check that the sparse ``X`` has
+        CPU disk mode checks that the selected sparse matrix has
         sorted minor indices (anndata-rs rejects unsorted ones). It reads a few
         contiguous windows of the file; pass ``False`` to skip it for files
         known to be sorted (saves time on network filesystems).
     **kwargs
         With ``storage='disk'``, pass ``layer='counts'`` to read a named
-        layer as ``X``. The default reads the file's top-level ``X``. GPU
+        layer as ``X``. Alternatively, ``X_key`` accepts ``'X'`` (the default),
+        ``'layers/<name>'``, or ``'raw/X'``. Selecting ``'raw/X'`` uses the
+        columns and annotations from ``raw.var`` and ``raw.varm``. Top-level
+        layers, varm and varp belong to the original gene axis and are omitted. GPU
         disk mode also accepts ``chunk_size``. Table options are forwarded
         to ``pandas.read_csv``.
 
@@ -236,6 +387,10 @@ def read(path, storage='memory', *, backend=None, check_sorted=True, **kwargs):
         storage, backend = 'memory', storage
 
     if ext == '.h5ad':
+        if kwargs.get("X_key") is not None and not (
+            backend == "rust" or (backend is None and storage == "disk")
+        ):
+            raise ValueError("X_key requires storage='disk'.")
         if backend is not None:
             import warnings
             if backend not in ('python', 'rust'):
