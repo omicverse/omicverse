@@ -79,10 +79,12 @@ def differential(
           by :mod:`pylimma` (``lm_fit`` + ``ebayes``, the same limma port
           pyDEG uses) on a ``~ group`` design restricted to the two groups.
           Missing values are handled as limma does: each metabolite is fit
-          on its observed samples with its own residual df. A metabolite
-          with no observation in one group, or with no residual df (one
-          observation per group), gets ``NaN`` and is left out of the BH
-          adjustment; a zero-variance metabolite with equal means gets
+          on its observed samples with its own residual df, and the prior
+          is fitted as limma >= 3.62 does (unequal df when values are
+          missing). A metabolite with no observation in one group gets
+          ``NaN`` and is left out of the BH adjustment; one with no residual
+          df (one observation per group) is tested with the prior variance
+          alone; a zero-variance metabolite with equal means gets
           ``stat = 0`` and ``pvalue = 1``.
     layer
         AnnData layer holding the values to test. Default ``None`` =

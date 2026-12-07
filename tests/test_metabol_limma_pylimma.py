@@ -70,8 +70,10 @@ def test_missing_values_follow_limma():
     np.testing.assert_allclose(res["pvalue"].to_numpy(), fit.p_value[:, 1], equal_nan=True)
     assert np.isfinite(res.loc["m3", "stat"])
     assert np.isnan(res.loc["m7", "stat"]) and np.isnan(res.loc["m7", "padj"])
-    # no residual df (one observation per group): not testable, NaN as in pylimma
-    assert fit.df_residual[9] == 0 and np.isnan(res.loc["m9", "stat"])
+    # no residual df (one observation per group): limma uses the prior variance
+    # alone (s2_post = s0^2, df_total = d0), so t is finite (python-limma >= 0.1.2)
+    assert fit.df_residual[9] == 0 and np.isfinite(res.loc["m9", "stat"])
+    assert fit.s2_post[9] == pytest.approx(fit.s2_prior)
     ok = res["pvalue"].notna()
     assert res.loc[ok, "padj"].notna().all()
     np.testing.assert_allclose(res.loc[ok, "padj"], bh_fdr(res.loc[ok, "pvalue"].to_numpy()))
