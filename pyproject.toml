@@ -312,7 +312,7 @@ tests = [
   # ov.protein test dependencies — the standalone proteomics backends
   # exercised by tests/test_protein.py.
   "pyimputelcmd>=0.1.1",
-  "pydeqms>=0.1.1",
+  "pydeqms>=0.2.0",
   "pyproda>=0.1.1",
   "pymsstats>=0.3.0",
   "pyolinkanalyze>=0.2.1",
@@ -341,7 +341,7 @@ mcp = [
 # (OlinkAnalyze).
 protein = [
   "pyimputelcmd>=0.1.1",   # Bioconductor imputeLCMD — left-censored imputation
-  "pydeqms>=0.1.1",        # Bioconductor DEqMS — peptide-count moderated t
+  "pydeqms>=0.2.0",        # Bioconductor DEqMS — peptide-count moderated t
   "pyproda>=0.1.1",        # Bioconductor proDA — MNAR probabilistic DE
   "pymsstats>=0.3.0",      # Bioconductor MSstats — DDA/DIA pipeline
   "pyolinkanalyze>=0.2.1", # CRAN OlinkAnalyze — Olink NPX analysis
