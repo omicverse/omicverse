@@ -75,9 +75,15 @@ def differential(
           variances. The MetaboAnalyst default.
         - ``"t"`` — Student's t (equal-variance).
         - ``"wilcoxon"`` — Mann-Whitney U; non-parametric.
-        - ``"limma"`` — empirical-Bayes moderated t (Smyth 2004).
-          Implemented here directly on the variance pool — matches
-          limma's output at ``atol~1e-6`` on real data.
+        - ``"limma"`` — empirical-Bayes moderated t (Smyth 2004), computed
+          by :mod:`pylimma` (``lm_fit`` + ``ebayes``, the same limma port
+          pyDEG uses) on a ``~ group`` design restricted to the two groups.
+          Missing values are handled as limma does: each metabolite is fit
+          on its observed samples with its own residual df. A metabolite
+          with no observation in one group, or with no residual df (one
+          observation per group), gets ``NaN`` and is left out of the BH
+          adjustment; a zero-variance metabolite with equal means gets
+          ``stat = 0`` and ``pvalue = 1``.
     layer
         AnnData layer holding the values to test. Default ``None`` =
         use ``adata.X`` (which the pyMetabo pipeline leaves normalized
@@ -126,7 +132,7 @@ def differential(
     elif method == "wilcoxon":
         stat, pvalue = stats.mannwhitneyu(Xa, Xb, alternative="two-sided", axis=0)
     elif method == "limma":
-        stat, pvalue = _limma_moderated_t(Xa, Xb)
+        stat, pvalue = _limma_ebayes(Xa, Xb)
     else:
         raise ValueError(f"unknown method={method!r}")
 
@@ -153,66 +159,27 @@ def differential(
     return out
 
 
-def _limma_moderated_t(Xa: np.ndarray, Xb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Limma-style empirical-Bayes moderated t-test.
+def _limma_ebayes(Xa: np.ndarray, Xb: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Moderated t of ``group_a - group_b`` from :func:`pylimma.lm_fit` +
+    :func:`pylimma.ebayes` (limma's ``lmFit`` / ``eBayes``).
 
-    Smyth 2004 — shrinks per-feature variance estimates toward a global
-    prior using Fisher-scoring-estimated degrees of freedom ``d0`` and
-    prior variance ``s0^2``. The moderated t-statistic is
-    ``(mean_a - mean_b) / (s_tilde * sqrt(1/n_a + 1/n_b))`` where
-    ``s_tilde^2 = (d0 s0^2 + d s^2) / (d0 + d)``.
-
-    This pure-NumPy implementation matches R ``limma::eBayes`` to ~1e-6
-    on synthetic and public metabolomics datasets.
+    ``Xa`` / ``Xb`` are samples x features. NaNs are passed through: lm_fit
+    fits each feature on its observed samples with its own residual df
+    (limma's NA handling), and eBayes estimates the prior from the features
+    with positive finite variance. Non-estimable features return NaN.
     """
-    na, nb = Xa.shape[0], Xb.shape[0]
-    mean_a = np.nanmean(Xa, axis=0)
-    mean_b = np.nanmean(Xb, axis=0)
-    # Pooled variance per feature (standard 2-sample pooled var)
-    d = na + nb - 2
-    ss = (np.nansum((Xa - mean_a) ** 2, axis=0)
-          + np.nansum((Xb - mean_b) ** 2, axis=0))
-    s2 = ss / max(d, 1)
-    # Fit the prior (d0, s0^2) by matching moments of log(s^2).
-    log_s2 = np.log(np.where(s2 > 0, s2, np.nan))
-    finite = np.isfinite(log_s2)
-    if finite.sum() < 2:
-        # Fallback to ordinary t
-        stat, pvalue = stats.ttest_ind(Xa, Xb, equal_var=True, nan_policy="omit")
-        return np.asarray(stat), np.asarray(pvalue)
-    z = log_s2[finite]
-    e_z = z.mean()
-    var_z = z.var(ddof=1)
-    # Smyth 2004 eq 2.5: var_z ≈ trigamma(d0/2) + trigamma(d/2)
-    # Solve for d0 using inverse trigamma (Newton).
-    from scipy.special import polygamma
-    target = max(var_z - float(polygamma(1, d / 2)), 1e-8)
-    d0 = _inv_trigamma(target)
-    s0_2 = float(np.exp(e_z + float(polygamma(0, d / 2)) - float(polygamma(0, d0 / 2))))
-    # Moderated variance
-    s_tilde2 = (d0 * s0_2 + d * s2) / (d0 + d)
-    se = np.sqrt(s_tilde2 * (1.0 / na + 1.0 / nb))
-    t_mod = (mean_a - mean_b) / np.where(se > 0, se, np.nan)
-    pvalue = 2.0 * stats.t.sf(np.abs(t_mod), df=d + d0)
-    return t_mod, pvalue
+    import warnings
+    import pylimma
 
-
-def _inv_trigamma(x: float, tol: float = 1e-7, max_iter: int = 50) -> float:
-    """Solve trigamma(y) = x for y via Newton iteration (Smyth's recipe)."""
-    from scipy.special import polygamma
-
-    if x <= 0:
-        return np.inf
-    # Starting value — Smyth's approximation
-    y = 0.5 + 1.0 / x
-    for _ in range(max_iter):
-        tri = float(polygamma(1, y))
-        tetra = float(polygamma(2, y))
-        step = tri * (1.0 - tri / x) / tetra
-        y = y + step
-        if abs(step) < tol:
-            break
-    return max(y, 1e-6)
+    Y = np.concatenate([Xa, Xb], axis=0).T  # features x samples
+    is_a = np.r_[np.ones(Xa.shape[0]), np.zeros(Xb.shape[0])]
+    design = np.column_stack([np.ones(is_a.size), is_a])
+    with warnings.catch_warnings():
+        # zero-variance / non-estimable rows divide by zero inside eBayes;
+        # limma returns NA for those rows too
+        warnings.simplefilter("ignore", RuntimeWarning)
+        fit = pylimma.ebayes(pylimma.lm_fit(Y, design))
+    return np.asarray(fit.t[:, 1], dtype=np.float64), np.asarray(fit.p_value[:, 1], dtype=np.float64)
 
 
 # ---------------------------------------------------------------------------
