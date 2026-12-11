@@ -275,11 +275,11 @@ def biomarker_panel(
     """
     from sklearn.model_selection import StratifiedKFold, GridSearchCV
     from sklearn.ensemble import RandomForestClassifier
-    from sklearn.linear_model import LogisticRegression
     from sklearn.svm import SVC
     from sklearn.preprocessing import StandardScaler
     from sklearn.pipeline import Pipeline
     from sklearn.metrics import roc_auc_score
+    from .._sklearn_compat import logistic_c_grid, logistic_regression
 
     groups = adata.obs[group_col].astype(str).to_numpy()
     if pos_group is None or neg_group is None:
@@ -332,14 +332,18 @@ def biomarker_panel(
     if X.shape[1] == 0:
         raise ValueError("all selected features are constant after NaN-fill")
 
+    # C grid, spelled for the installed scikit-learn (alpha = 1/C on >= 1.10);
+    # ``lr_restore`` maps best_params_ back to C so the result is unchanged.
+    lr_grid, lr_restore = logistic_c_grid("clf__", [0.01, 0.1, 1.0, 10.0])
+
     def make_pipeline(cls_name: str):
         if cls_name == "rf":
             est = RandomForestClassifier(random_state=seed, n_estimators=200)
             grid = {"clf__max_depth": [3, 5, None]}
         elif cls_name == "lr":
-            est = LogisticRegression(penalty="l2", solver="lbfgs",
-                                     max_iter=500, random_state=seed)
-            grid = {"clf__C": [0.01, 0.1, 1.0, 10.0]}
+            est = logistic_regression(penalty="l2", solver="lbfgs",
+                                      max_iter=500, random_state=seed)
+            grid = dict(lr_grid)
         elif cls_name == "svm":
             est = SVC(kernel="rbf", probability=True, random_state=seed)
             grid = {"clf__C": [0.1, 1.0, 10.0]}
@@ -362,7 +366,7 @@ def biomarker_panel(
                               n_jobs=1)
         search.fit(X[train_idx], y[train_idx])
         best = search.best_estimator_
-        best_params.append(dict(search.best_params_))
+        best_params.append(lr_restore(search.best_params_))
         clf = best.named_steps["clf"]
         if hasattr(clf, "predict_proba"):
             scores = best.predict_proba(X[test_idx])[:, 1]
