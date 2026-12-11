@@ -48,7 +48,7 @@ _OPS = {
 }
 _UNITS = {"distance": "A", "rmsd": "A", "resolved": "residues",
           "angle": "deg", "dihedral": "deg", "contact_count": "residue pairs",
-          "sasa": "A^2", "pocket_volume": "A^3"}
+          "sasa": "A^2", "pocket_volume": "A^3", "ligand_distance": "A"}
 _REQUIRED = {
     "distance": ("a", "b"),
     "rmsd": ("measure_on", "fit_on"),
@@ -58,6 +58,7 @@ _REQUIRED = {
     "contact_count": ("a", "b"),
     "sasa": ("residues",),
     "pocket_volume": ("near",),
+    "ligand_distance": ("a", "ligand"),
 }
 _COLUMNS = ["state", "name", "type", "value", "unit", "op", "limit",
             "satisfied", "reason", "note", "provenance"]
@@ -121,8 +122,38 @@ def _atom_spec(spec, default_chain: Optional[str]) -> dict:
     if not isinstance(spec, (tuple, list)) or len(spec) not in (2, 3):
         raise ValueError(f"atom spec {spec!r} must be (residue, 'ATOM'[, 'RES'])")
     rid, ins = _res(spec[0])
-    return {"res_id": rid, "ins": ins, "name": str(spec[1]),
+    nm = [str(x) for x in spec[1]] if isinstance(spec[1], (list, tuple)) \
+        else str(spec[1])
+    return {"res_id": rid, "ins": ins, "name": nm,
             "resname": spec[2] if len(spec) == 3 else None, "chain": None}
+
+
+def _expand(spec: dict) -> List[dict]:
+    """An atom spec whose name is a list of alternatives -> one spec each.
+
+    Used for chemically equivalent atoms whose PDB labels are arbitrary
+    (Glu OE1/OE2, Asp OD1/OD2, Arg NH1/NH2): the measurement is then the
+    minimum over the alternatives, and the provenance records the one used.
+    """
+    if isinstance(spec["name"], list):
+        return [{**spec, "name": n} for n in spec["name"]]
+    return [spec]
+
+
+def _single(specs: List[dict], what: str) -> List[dict]:
+    for sp in specs:
+        if isinstance(sp["name"], list):
+            raise ValueError(f"{what}: a list of alternative atom names is "
+                             "only supported by 'distance' and "
+                             "'ligand_distance'")
+    return specs
+
+
+def _pick_chain(ch, label: Optional[str]):
+    """``chain`` may be one id, or ``{state label: id, '*': default}``."""
+    if isinstance(ch, dict):
+        return ch.get(label, ch.get("*"))
+    return ch
 
 
 def _ranges(spec) -> List[Tuple[int, int]]:
@@ -165,6 +196,20 @@ class _Ctx:
         self.kind = s.meta.get("_evidence")
         self._sha = None
         self._sasa = {}
+        self._het = False
+
+    def het(self):
+        """Hetero-atom array (ligands, ions, waters; no H) read lazily from
+        the structure's own file, or None when there is no such file.
+        Protein atoms are all that is loaded into ``self.atoms``."""
+        if self._het is False:
+            self._het = None
+            p = self.s.path
+            if p and os.path.isfile(p) and self.kind != "simulation":
+                bpdb = _need("biotite.structure.io.pdb", "mol", "ov.mol ligand_distance")
+                a = bpdb.PDBFile.read(p).get_structure(model=1)
+                self._het = a[np.asarray(a.hetero) & (np.asarray(a.element) != "H")]
+        return self._het
 
     def default_chain(self) -> Optional[str]:
         ch = np.unique(self.chain)
@@ -285,13 +330,84 @@ _NAN = float("nan")
 
 def _m_distance(ctx, ref, c, chain, ref_chain):
     sp = [_atom_spec(c["a"], chain), _atom_spec(c["b"], chain)]
-    xyz, why, infos = _find_atoms(ctx, ref, sp, chain, ref_chain)
-    prov = {"method": "euclidean distance between two atoms", "atoms": infos}
-    return (_NAN if why else float(np.linalg.norm(xyz[0] - xyz[1]))), why, prov
+    alts = [_expand(x) for x in sp]
+    prov = {"method": "euclidean distance between two atoms (minimum over "
+                      "alternative atom names, if a list was given)"}
+    best, why0, last = None, None, None
+    for sa in alts[0]:
+        for sb in alts[1]:
+            xyz, why, infos = _find_atoms(ctx, ref, [sa, sb], chain, ref_chain)
+            last = infos
+            if why:
+                why0 = why0 or why
+                continue
+            d = float(np.linalg.norm(xyz[0] - xyz[1]))
+            if best is None or d < best[0]:
+                best = (d, infos)
+    n_alt = len(alts[0]) * len(alts[1])
+    if n_alt > 1:
+        prov["alternatives_considered"] = n_alt
+    if best is None:
+        prov["atoms"] = last
+        return _NAN, why0, prov
+    prov["atoms"] = best[1]
+    return best[0], None, prov
+
+
+def _m_ligand_distance(ctx, ref, c, chain, ref_chain):
+    sp = _atom_spec(c["a"], chain)
+    ligs = [c["ligand"]] if isinstance(c["ligand"], str) else list(c["ligand"])
+    lig = "/".join(str(x) for x in ligs)
+    names = c.get("atoms")
+    names = None if names is None else ([names] if isinstance(names, str)
+                                        else [str(n) for n in names])
+    lch = c.get("ligand_chain") or chain
+    prov = {"method": "minimum distance from the protein atom to any atom of "
+                      f"the hetero residue(s) named {lig!r} (atoms "
+                      f"{names or 'any'}) in chain {lch!r}; the nearest "
+                      "ligand residue/atom is recorded",
+            "ligand": lig, "ligand_atoms": names, "ligand_chain": lch}
+    het = ctx.het()
+    if het is None:
+        return _NAN, ("ligand coordinates unavailable: this state has no "
+                      "source file with HETATM records (e.g. a simulation "
+                      "frame)"), prov
+    m = np.isin(het.res_name, ligs) & (het.chain_id == lch)
+    if names is not None:
+        m &= np.isin(het.atom_name, names)
+    if not m.any():
+        present = sorted({str(r) for r in het.res_name[het.chain_id == lch]}
+                         - {"HOH"})
+        return _NAN, (f"no {lig} atoms {names or ''} in chain {lch!r} of this "
+                      f"state (hetero residues there: {present or 'none'}); "
+                      "the contact cannot exist or cannot be measured"), prov
+    best, why0, last = None, None, None
+    cand = np.nonzero(m)[0]
+    for sa in _expand(sp):
+        xyz, why, infos = _find_atoms(ctx, ref, [sa], chain, ref_chain)
+        last = infos
+        if why:
+            why0 = why0 or why
+            continue
+        dd = np.linalg.norm(het.coord[cand] - xyz[0], axis=1)
+        k = int(np.argmin(dd))
+        if best is None or dd[k] < best[0]:
+            best = (float(dd[k]), infos, int(cand[k]))
+    if best is None:
+        prov["atoms"] = last
+        return _NAN, why0, prov
+    h = best[2]
+    prov["atoms"] = best[1]
+    prov["nearest_ligand_atom"] = {
+        "chain": str(het.chain_id[h]), "res_name": str(het.res_name[h]),
+        "res_id": int(het.res_id[h]), "atom": str(het.atom_name[h]),
+        "coord": [round(float(v), 3) for v in het.coord[h]]}
+    prov["n_candidate_ligand_atoms"] = int(len(cand))
+    return best[0], None, prov
 
 
 def _m_angle(ctx, ref, c, chain, ref_chain):
-    sp = [_atom_spec(c[k], chain) for k in ("a", "b", "c")]
+    sp = _single([_atom_spec(c[k], chain) for k in ("a", "b", "c")], "angle")
     xyz, why, infos = _find_atoms(ctx, ref, sp, chain, ref_chain)
     prov = {"method": "angle a-b-c at b (biotite.structure.angle)",
             "atoms": infos}
@@ -302,7 +418,7 @@ def _m_angle(ctx, ref, c, chain, ref_chain):
 
 
 def _m_dihedral(ctx, ref, c, chain, ref_chain):
-    sp = [_atom_spec(c[k], chain) for k in ("a", "b", "c", "d")]
+    sp = _single([_atom_spec(c[k], chain) for k in ("a", "b", "c", "d")], "dihedral")
     xyz, why, infos = _find_atoms(ctx, ref, sp, chain, ref_chain)
     prov = {"method": "dihedral a-b-c-d, IUPAC sign, range (-180,180] "
                       "(biotite.structure.dihedral)", "atoms": infos}
@@ -498,7 +614,7 @@ def _m_pocket(ctx, ref, c, chain, ref_chain):
         return _NAN, ("missing backend: fpocket-rs is not installed "
                       "(pip install fpocket-rs); pocket_volume was NOT measured"), \
             {**prov, "backend_error": str(exc).splitlines()[0]}
-    xyz, why, infos = _find_atoms(ctx, ref, [_atom_spec(c["near"], chain)],
+    xyz, why, infos = _find_atoms(ctx, ref, _single([_atom_spec(c["near"], chain)], "pocket_volume"),
                                   chain, ref_chain)
     prov["near"] = infos[0]
     if why:
@@ -530,15 +646,17 @@ def _m_pocket(ctx, ref, c, chain, ref_chain):
 _MEASURE = {"distance": _m_distance, "angle": _m_angle, "dihedral": _m_dihedral,
             "rmsd": _m_rmsd, "resolved": _m_resolved,
             "contact_count": _m_contact, "sasa": _m_sasa,
+            "ligand_distance": _m_ligand_distance,
             "pocket_volume": _m_pocket}
 
 
 def _evaluate(ctx: _Ctx, criteria: List[dict], ref: Optional[_Ctx]) -> pd.DataFrame:
     rows = []
     for c in criteria:
-        chain = c.get("chain") or ctx.default_chain()
-        rchain = c.get("ref_chain") or c.get("chain") or \
-            (ref.default_chain() if ref is not None else None)
+        chain = _pick_chain(c.get("chain"), ctx.label) or ctx.default_chain()
+        rchain = c.get("ref_chain") or \
+            (_pick_chain(c.get("chain"), ref.label) if ref is not None else None) \
+            or (ref.default_chain() if ref is not None else None)
         note = ""
         if c["type"] == "resolved" and ctx.kind == "simulation":
             note = ("'resolved' counts residues with crystal coordinates; every "
@@ -832,7 +950,7 @@ class StatePath:
     category="mol",
     description=(
         "Evaluate declarative geometric criteria (distance, rmsd, resolved, "
-        "angle, dihedral, contact_count, sasa, pocket_volume) on one "
+        "angle, dihedral, contact_count, sasa, pocket_volume, ligand_distance) on one "
         "structure. Returns one row per criterion with value, pass/fail and "
         "provenance (atoms, reference, fit selection, method). A criterion "
         "that cannot be measured (missing atom, unresolved residue, residue "
@@ -862,7 +980,17 @@ def geometry_checks(structure, criteria: Sequence[dict], ref=None, *,
         (``measure_on``, ``fit_on`` residue ranges; ``atom`` default CA),
         ``resolved`` (``residues``), ``contact_count`` (``a``, ``b`` residue
         ranges, ``cutoff`` 4.5), ``sasa`` (``residues``, ``probe`` 1.4),
-        ``pocket_volume`` (``near`` atom, ``max_dist`` 6; needs fpocket-rs).
+        ``pocket_volume`` (``near`` atom, ``max_dist`` 6; needs fpocket-rs),
+        ``ligand_distance`` (protein atom ``a`` to the nearest atom of hetero
+        residue ``ligand`` (e.g. ``'MG'``, or a list of residue names such as
+        ``['GNP', 'GTP', 'GSP']``), optionally restricted
+        to ``atoms``; NaN + reason when that ligand/atom is absent from the
+        state, as for a GDP structure asked about a gamma-phosphate).
+        An atom name may be a list of equivalent alternatives
+        (``(286, ['OE1', 'OE2'])``) in ``distance`` / ``ligand_distance``:
+        the minimum is taken. ``chain`` may be one id or a dict
+        ``{state label: id, '*': default}`` when the chain letters differ
+        between entries (e.g. 2RH1 chain A vs 3SN6 chain R).
         Residues are ``181`` or ``'181A'`` (insertion code); a range is
         ``(lo, hi)`` inclusive. A 3rd element in an atom spec fixes the
         expected residue name.

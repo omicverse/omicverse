@@ -278,13 +278,24 @@ PTP1B = [
 ]
 
 
+def _fetch_pdb(pid, d):
+    """fetch_structure(source='pdb'); same RCSB file via urllib if its optional
+    viewer dependency (py3Dmol) is not installed."""
+    try:
+        mol.fetch_structure(pid, source="pdb", dir=d)
+    except ImportError:
+        import urllib.request
+        urllib.request.urlretrieve(f"https://files.rcsb.org/download/{pid}.pdb",
+                                   os.path.join(d, f"{pid}.pdb"))
+
+
 @pytest.fixture(scope="module")
 def ptp1b_files(tmp_path_factory):
     d = _PTP1B_DIR
     if not d:
         d = str(tmp_path_factory.mktemp("ptp1b"))
         for pid in ("1SUG", "1T49", "1PTY"):
-            mol.fetch_structure(pid, source="pdb", dir=d)
+            _fetch_pdb(pid, d)
     return {p: os.path.join(d, f"{p}.pdb") for p in ("1SUG", "1T49", "1PTY")}
 
 
@@ -318,3 +329,144 @@ def test_ptp1b_1pty_c215s_is_nan_with_reason(ptp1b_files):
     # the other criteria on the same state are still measured
     others = sp.checks[(sp.checks.state == "1PTY") & (sp.checks.name != r["name"])]
     assert others.value.notna().all()
+
+
+# ---------------------------------------------------------------- part 2
+def _het_pdb(path, protein, het, expdta="X-RAY DIFFRACTION"):
+    """protein: _chain()-style list; het: [(resname, resnum, {atom: xyz})]."""
+    _pdb(path, protein, expdta)
+    lines = [ln for ln in path.read_text().splitlines() if ln != "END"]
+    n = 1000
+    for rn, num, atoms in het:
+        for name, (x, y, z) in atoms.items():
+            n += 1
+            el = "MG" if rn == "MG" else name[0]
+            lines.append(f"HETATM{n:5d} {name:<4s} {rn:>3s} A{num:4d}    "
+                         f"{x:8.3f}{y:8.3f}{z:8.3f}  1.00  0.00          {el:>2s}")
+    lines.append("END")
+    path.write_text("\n".join(lines) + "\n")
+    return str(path)
+
+
+def _atp_like(tmp_path):
+    prot = _chain()
+    gtp = _het_pdb(tmp_path / "GTP.pdb", prot, [
+        ("MG", 201, {"MG": (11.4, 0.0, 2.0)}),
+        ("MG", 204, {"MG": (40.0, 40.0, 40.0)}),           # distant decoy
+        ("GNP", 202, {"O1G": (11.4, 0.0, 4.0), "O3G": (11.4, 0.0, 5.0)})])
+    gdp = _het_pdb(tmp_path / "GDP.pdb", prot, [
+        ("MG", 301, {"MG": (11.4, 0.0, 9.0)}),
+        ("GDP", 302, {"O1B": (11.4, 0.0, 12.0)})])
+    return gtp, gdp
+
+
+def test_ligand_distance_nearest_and_absent_gamma_phosphate(tmp_path):
+    gtp, gdp = _atp_like(tmp_path)
+    crit = [{"name": "Mg", "type": "ligand_distance", "a": (3, "CA"),
+             "ligand": "MG", "atoms": ["MG"], "op": "<", "limit": 2.6},
+            {"name": "gP", "type": "ligand_distance", "a": (3, "CA"),
+             "ligand": ["GNP", "GTP"], "atoms": ["O1G", "O2G", "O3G"],
+             "op": "<", "limit": 5.0}]
+    sp = mol.state_path([gtp, gdp], crit)
+    c = sp.checks.set_index(["state", "name"])
+    assert c.loc[("GTP", "Mg"), "value"] == pytest.approx(
+        np.linalg.norm([11.4 - 11.4, 0, 2.0]), abs=1e-6)       # CA(3) = (11.4,0,0)
+    assert c.loc[("GTP", "Mg"), "provenance"]["nearest_ligand_atom"]["res_id"] == 201
+    assert c.loc[("GTP", "gP"), "value"] == pytest.approx(4.0, abs=1e-6)
+    r = c.loc[("GDP", "gP")]
+    assert np.isnan(r.value) and pd.isna(r.satisfied)
+    assert "GDP" in r.reason and "no GNP/GTP" in r.reason       # absent, not a 0
+    assert c.loc[("GDP", "Mg"), "value"] == pytest.approx(9.0)
+    assert not c.loc[("GDP", "Mg"), "satisfied"]
+
+
+def test_ligand_distance_needs_a_file_with_hetatm(syn):
+    ref, _ = syn
+    s = _parse_pdb(ref, "pdb")
+    s.meta.update(_evidence="simulation", trajectory="t.dcd", frame=0, time_ps=0.0)
+    df = mol.geometry_checks(s, [{"name": "x", "type": "ligand_distance",
+                                  "a": (3, "CA"), "ligand": "MG"}])
+    assert np.isnan(df.value.iloc[0]) and "unavailable" in df.reason.iloc[0]
+
+
+def test_alternative_atom_names_take_the_minimum(syn):
+    ref, _ = syn
+    s = mol.geometry_checks(ref, [
+        {"name": "alt", "type": "distance", "a": (2, ["CB", "CG"]), "b": (5, "SG")},
+        {"name": "cb", "type": "distance", "a": (2, "CB"), "b": (5, "SG")},
+        {"name": "cg", "type": "distance", "a": (2, "CG"), "b": (5, "SG")},
+        {"name": "alt_missing", "type": "distance", "a": (2, ["XX", "YY"]),
+         "b": (5, "SG")}])
+    v = s.set_index("name").value
+    assert v["alt"] == pytest.approx(min(v["cb"], v["cg"]))
+    assert s.set_index("name").provenance["alt"]["alternatives_considered"] == 2
+    assert np.isnan(v["alt_missing"])                  # all alternatives missing
+    with pytest.raises(ValueError, match="alternative atom names"):
+        mol.geometry_checks(ref, [{"name": "a", "type": "angle", "a": (2, ["CB", "CG"]),
+                                   "b": (3, "CA"), "c": (4, "CA")}])
+
+
+def test_chain_dict_gives_each_state_its_own_chain(tmp_path):
+    ref = _pdb(tmp_path / "AAA.pdb", _chain())
+    other = tmp_path / "BBB.pdb"
+    other.write_text("\n".join(
+        ln[:21] + "R" + ln[22:] if ln.startswith("ATOM") else ln
+        for ln in (tmp_path / "AAA.pdb").read_text().splitlines()) + "\n")
+    c = {"name": "d", "type": "distance", "a": (2, "CG"), "b": (5, "SG"),
+         "chain": {"AAA": "A", "BBB": "R"}}
+    sp = mol.state_path([ref, str(other)], [c])
+    assert sp.checks.value.notna().all()
+    assert sp.checks.value.nunique() == 1              # same geometry, two chain ids
+    sp2 = mol.state_path([ref, str(other)], [dict(c, chain="A")])
+    assert sp2.checks.value.isna().sum() == 1          # a plain 'A' cannot express it
+    sp3 = mol.state_path([ref, str(other)], [
+        {"name": "r", "type": "rmsd", "measure_on": (3, 4), "fit_on": [(1, 2), (6, 9)],
+         "chain": {"AAA": "A", "BBB": "R"}}])
+    assert sp3.checks.value.notna().all()              # ref chain resolved via ref label
+
+
+# ------------------------------------------------ real data: KRAS GDP vs GppNHp
+_KRAS_DIR = os.environ.get("OV_MOL_TEST_KRAS_DIR")
+needs_kras = pytest.mark.skipif(
+    not (_KRAS_DIR or _NET),
+    reason="KRAS PDBs unavailable — set OV_MOL_TEST_KRAS_DIR or "
+           "OMICOS_MD_NETWORK_TESTS=1 (test SKIPPED, not passed)")
+
+KRAS_CRIT = [
+    {"name": "T35 in Mg sphere", "type": "ligand_distance", "a": (35, "OG1", "THR"),
+     "ligand": "MG", "atoms": ["MG"], "op": "<", "limit": 2.6},
+    {"name": "T35 to gamma-P", "type": "ligand_distance", "a": (35, "OG1", "THR"),
+     "ligand": ["GNP", "GTP", "GSP", "GCP"], "atoms": ["O1G", "O2G", "O3G"],
+     "op": "<", "limit": 3.5},
+    {"name": "G60 N to gamma-P", "type": "ligand_distance", "a": (60, "N", "GLY"),
+     "ligand": ["GNP", "GTP", "GSP", "GCP"], "atoms": ["O1G", "O2G", "O3G"],
+     "op": "<", "limit": 3.5},
+]
+
+
+@pytest.fixture(scope="module")
+def kras_files(tmp_path_factory):
+    d = _KRAS_DIR
+    if not d:
+        d = str(tmp_path_factory.mktemp("kras"))
+        for pid in ("4OBE", "6GOD"):
+            _fetch_pdb(pid, d)
+    return {p: os.path.join(d, f"{p}.pdb") for p in ("4OBE", "6GOD")}
+
+
+@needs_kras
+def test_kras_gdp_vs_gppnhp_switch_contacts(kras_files):
+    f = kras_files
+    sp = mol.state_path([f["4OBE"], f["6GOD"]], KRAS_CRIT, goal="KRAS switch I/II")
+    c = sp.checks.set_index(["state", "name"])
+    # GppNHp (6GOD): Thr35 coordinates Mg (2.04), H-bonds gamma-P (2.86); G60 NH 2.88
+    assert c.loc[("6GOD", "T35 in Mg sphere"), "value"] == pytest.approx(2.04, abs=0.05)
+    assert c.loc[("6GOD", "T35 to gamma-P"), "value"] == pytest.approx(2.86, abs=0.05)
+    assert c.loc[("6GOD", "G60 N to gamma-P"), "value"] == pytest.approx(2.88, abs=0.05)
+    # GDP (4OBE): Thr35 is 8.4 A from the Mg; there is no gamma-phosphate -> NaN + reason
+    assert c.loc[("4OBE", "T35 in Mg sphere"), "value"] == pytest.approx(8.43, abs=0.05)
+    r = c.loc[("4OBE", "T35 to gamma-P")]
+    assert np.isnan(r.value) and pd.isna(r.satisfied) and "GDP" in r.reason
+    s = sp.summary().set_index("state")
+    assert s.loc["6GOD", "n_satisfied"] == 3 and s.loc["4OBE", "n_satisfied"] == 0
+    assert sp.evidence_kind == "experimental" and sp.reconstruction
