@@ -32,7 +32,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from scipy import sparse
 from scipy.stats import norm as _norm
-from sklearn.linear_model import LogisticRegression
+from .._sklearn_compat import logistic_regression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import KFold, StratifiedKFold
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
@@ -457,7 +457,7 @@ def _calculate_auc(
                     penalty_val = lr_params.get("penalty", 1.0)
                     if isinstance(penalty_val, str) or penalty_val is None or penalty_val <= 0:
                         penalty_val = 1.0
-                    model = LogisticRegression(
+                    model = logistic_regression(
                         penalty="l1", solver="saga", C=1.0 / penalty_val,
                         max_iter=1000, random_state=seed + subsample_idx * folds + fold_idx,
                     )

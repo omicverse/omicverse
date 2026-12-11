@@ -832,9 +832,9 @@ def gene_usage_analysis(gene_usage, *, distance: str = "js",
     if red == "pca":
         coords = pim.geneUsageAnalysis(gene_usage, method="pca")
     elif red == "mds":
-        from sklearn.manifold import MDS
-        emb = MDS(n_components=2, dissimilarity="precomputed",
-                  random_state=42, normalized_stress="auto")
+        from .._sklearn_compat import make_mds
+        emb = make_mds(n_components=2, random_state=42,
+                       normalized_stress="auto")
         coords = pd.DataFrame(emb.fit_transform(dmat), index=samples,
                               columns=["DimI", "DimII"])
     elif red == "tsne":
