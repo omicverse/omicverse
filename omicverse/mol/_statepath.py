@@ -64,6 +64,16 @@ _COLUMNS = ["state", "name", "type", "value", "unit", "op", "limit",
             "satisfied", "reason", "note", "provenance"]
 _PDB_RE = re.compile(r"^[0-9][A-Za-z0-9]{3}$")
 
+_MODEL_NOTE = (
+    "Simulation frames are MODEL output (a force field, a solvent model and a "
+    "finite run), not observations. reconstruction=False says only that the "
+    "ordering is physical simulation time rather than caller-imposed; it does "
+    "not make a frame an experimental structure. A criterion that stays "
+    "unsatisfied for the whole run means the run did not reach that state "
+    "within its length; a criterion that is satisfied is a property of the "
+    "model, to be compared with experiment before it is believed. Amplitude "
+    "of motion inside the starting basin is not progress towards another state.")
+
 _DISCLAIMER = (
     "Reconstruction. The states are {what}; their ORDER and any narrative or "
     "hypotheses attached to them were imposed by the caller after the fact and "
@@ -745,6 +755,11 @@ def _load(x, *, dir: str = "./data"):
                     f"{type(x).__name__}")
 
 
+_VARIANTS = {"HID": "HIS", "HIE": "HIS", "HIP": "HIS", "HSD": "HIS",
+             "HSE": "HIS", "HSP": "HIS", "CYX": "CYS", "CYM": "CYS",
+             "ASH": "ASP", "GLH": "GLU", "LYN": "LYS"}
+
+
 def _md_frames(traj, stride: int):
     """MDTrajectory -> list of MolStructure frames (Angstrom, time-ordered)."""
     from .md._analysis import load_trajectory
@@ -753,17 +768,26 @@ def _md_frames(traj, stride: int):
     t = load_trajectory(traj, stride=stride, wrap=True)
     df = t.topology.to_dataframe()[0]
     n = len(df)
+    # mdtraj keeps no PDB chain letter, only the chain order: chain k is
+    # reported as 'A', 'B', ... (a source chain 'R' becomes 'A').
     chain_letters = np.array([chr(ord("A") + int(i) % 26) for i in df["chainID"]])
     atoms = bs.AtomArray(n)
     atoms.chain_id = chain_letters
     atoms.res_id = df["resSeq"].to_numpy().astype(int)
     atoms.ins_code = np.full(n, "", dtype="U1")
-    atoms.res_name = df["resName"].to_numpy().astype("U3")
+    rn = df["resName"].to_numpy().astype("U4")
+    # protonation / disulfide variants written by force-field tools are the
+    # same residue for a geometric criterion; map them to the parent name so
+    # they are neither dropped nor reported as a substitution
+    rn = np.array([_VARIANTS.get(x, x) for x in rn])
+    atoms.res_name = rn.astype("U3")
     atoms.atom_name = df["name"].to_numpy().astype("U6")
     atoms.element = df["element"].fillna("").to_numpy().astype("U2")
     atoms.element = np.char.upper(atoms.element)
     atoms.hetero = np.zeros(n, bool)
     aa = bs.filter_amino_acids(atoms)
+    dropped = {k: int(v) for k, v in zip(*np.unique(
+        rn[~aa], return_counts=True))}          # atoms, by residue name
     atoms = atoms[aa]
     tag = os.path.abspath(traj.traj_path)
     dt = float(getattr(traj, "dt_ps", 0.0))
@@ -771,11 +795,15 @@ def _md_frames(traj, stride: int):
     for k in range(t.n_frames):
         a = atoms.copy()
         a.coord = (t.xyz[k][aa] * 10.0).astype(np.float32)     # nm -> A
-        tps = k * stride * dt
+        # DCD/XTC frame i (0-based) is written after (i + 1) reporting
+        # intervals: production never saves t = 0. `stride` keeps frames
+        # 0, stride, 2*stride, ... of the file.
+        tps = (k * stride + 1) * dt
         frames.append(MolStructure(
             a, source="md", path="", meta={
                 "_evidence": "simulation", "trajectory": tag,
                 "frame": k * stride, "time_ps": tps,
+                "dropped_atoms_by_resname": dropped,
                 "_label": f"frame {k * stride} ({tps:.1f} ps)",
                 "numbering": "trajectory topology residue numbers (may differ "
                              "from the crystal numbering if the system was "
@@ -800,6 +828,146 @@ def _resolve_states(states, stride: int, dir: str):
     if not out:
         raise ValueError("no states given")
     return out
+
+
+def _sat(x):
+    return None if x is pd.NA or x is None or (isinstance(x, float) and math.isnan(x)) else bool(x)
+
+
+def _endpoint_values(x, what: str) -> pd.DataFrame:
+    """name -> (value, type, unit, op, limit) from a checks frame / StatePath."""
+    if isinstance(x, StatePath):
+        x = x.checks
+    if not isinstance(x, pd.DataFrame):
+        raise TypeError(f"{what} must be a checks DataFrame (geometry_checks) "
+                        f"or a StatePath, got {type(x).__name__}")
+    if x["name"].duplicated().any():
+        raise ValueError(f"{what} has several rows per criterion — pass the "
+                         "result for ONE structure (geometry_checks), not a "
+                         "multi-state path")
+    return x.set_index("name")
+
+
+@register_function(
+    aliases=["path_progress", "path_fraction", "状态进度", "endpoint_fraction"],
+    category="mol",
+    description=(
+        "How far along the start->end gap each criterion got along a "
+        "StatePath. Each criterion's per-frame values are expressed as "
+        "(value - start) / (end - start) from two separately measured "
+        "endpoint structures, so the sign convention (criteria that increase "
+        "or decrease) is handled and 0 = start basin, 1 = end state. Reports "
+        "mean/sd/min/max, the fraction reached at the furthest frame, where "
+        "the pass/fail limit lies on that scale, and whether any frame "
+        "satisfied the criterion."),
+    examples=[
+        "a = ov.mol.geometry_checks('1SUG.pdb', crit, ref='1SUG.pdb'); "
+        "b = ov.mol.geometry_checks('1T49.pdb', crit, ref='1SUG.pdb')",
+        "ov.mol.path_progress(sp, start=a, end=b)",
+    ],
+    related=["mol.state_path", "mol.geometry_checks"],
+)
+def path_progress(path, start, end, *, min_gap_fraction: float = 0.0
+                  ) -> pd.DataFrame:
+    r"""Express each criterion along ``path`` as a fraction of the start->end gap.
+
+    Parameters
+    ----------
+    path : StatePath | pandas.DataFrame
+        A path (typically of one MD trajectory) or its ``checks`` frame.
+    start, end : pandas.DataFrame | StatePath
+        The two endpoint structures measured **separately** with the same
+        criteria and the same ``ref`` as ``path`` (``geometry_checks(...)``).
+        They are never added to the path and never interpolated between.
+    min_gap_fraction : float
+        A criterion whose endpoint gap is smaller than this fraction of
+        ``max(|start|, |end|)`` is reported as not informative (default 0:
+        only an exactly zero gap is rejected).
+
+    Returns
+    -------
+    pandas.DataFrame
+        One row per criterion: ``start``, ``end``, ``gap`` (end - start),
+        ``n``, ``mean``, ``sd``, ``min``, ``max`` (raw units), ``frac_mean``,
+        ``frac_sd``, ``frac_min``, ``frac_max`` (fraction of the gap; 0 =
+        start, 1 = end, negative = moved away from the end state),
+        ``frac_limit`` (where the criterion's own
+        limit sits on the same scale), ``n_satisfied`` (frames that satisfy
+        the criterion), ``start_satisfied`` / ``end_satisfied`` (does each
+        endpoint satisfy it - a criterion the START state already satisfies
+        is not evidence of leaving it), ``n_changed_vs_start`` (frames whose
+        verdict differs from the start state's: the number of "flips"),
+        ``span_over_gap`` ((max - min) / |gap|: amplitude of
+        the sampled range in units of the gap) and ``reason``. Criteria that
+        cannot be placed on the scale have NaN fractions and a reason.
+
+    Notes
+    -----
+    A fraction is a *projection onto one criterion*, not a reaction
+    coordinate: 0.3 on one criterion does not mean the transition is 30 %
+    done, and fluctuation within the start basin also gives non-zero
+    fractions. Read ``span_over_gap`` and ``frac_limit`` together with
+    ``n_satisfied`` before calling anything progress.
+    """
+    ck = path.checks if isinstance(path, StatePath) else path
+    a = _endpoint_values(start, "start")
+    b = _endpoint_values(end, "end")
+    rows = []
+    for name in dict.fromkeys(ck["name"]):
+        sub = ck[ck["name"] == name]
+        v = sub["value"].to_numpy(float)
+        typ, op, lim = sub["type"].iloc[0], sub["op"].iloc[0], sub["limit"].iloc[0]
+        r = {"name": name, "type": typ, "unit": _UNITS.get(typ, ""),
+             "op": op, "limit": lim, "n": int(np.isfinite(v).sum())}
+        why = None
+        if name not in a.index or name not in b.index:
+            why = "criterion missing from an endpoint result"
+        elif typ == "resolved":
+            why = ("'resolved' counts residues with coordinates; a simulation "
+                   "frame has all of them, so it has no place on a "
+                   "start->end scale")
+        else:
+            s0, e0 = float(a.loc[name, "value"]), float(b.loc[name, "value"])
+            r["start"], r["end"] = s0, e0
+            if not (np.isfinite(s0) and np.isfinite(e0)):
+                why = ("endpoint not measurable: "
+                       + "; ".join(x for x in (a.loc[name, "reason"],
+                                               b.loc[name, "reason"]) if x))
+            elif abs(e0 - s0) <= max(min_gap_fraction * max(abs(s0), abs(e0)), 0.0) \
+                    or e0 == s0:
+                why = "start and end values coincide: criterion does not separate the states"
+            elif r["n"] == 0:
+                why = "no frame could be measured"
+        if why is not None:
+            r["reason"] = why
+            rows.append(r)
+            continue
+        gap = e0 - s0
+        f = (v[np.isfinite(v)] - s0) / gap
+        sat = sub["satisfied"].astype("boolean")
+        r.update({
+            "gap": gap, "mean": float(np.nanmean(v)), "sd": float(np.nanstd(v, ddof=1)) if r["n"] > 1 else float("nan"),
+            "min": float(np.nanmin(v)), "max": float(np.nanmax(v)),
+            "frac_mean": float(f.mean()),
+            "frac_sd": float(f.std(ddof=1)) if len(f) > 1 else float("nan"),
+            "frac_min": float(f.min()), "frac_max": float(f.max()),
+            "frac_limit": float((lim - s0) / gap) if lim is not None and not pd.isna(lim) else float("nan"),
+            "n_satisfied": int(sat.fillna(False).sum()) if op else None,
+            "start_satisfied": _sat(a.loc[name, "satisfied"]) if op else None,
+            "end_satisfied": _sat(b.loc[name, "satisfied"]) if op else None,
+            "n_changed_vs_start": (
+                int((sat.fillna(False).astype(bool)
+                     != bool(_sat(a.loc[name, "satisfied"]))).sum())
+                if op else None),
+            "span_over_gap": float((np.nanmax(v) - np.nanmin(v)) / abs(gap)),
+            "reason": ""})
+        rows.append(r)
+    cols = ["name", "type", "unit", "start", "end", "gap", "n", "mean", "sd",
+            "min", "max", "frac_mean", "frac_sd", "frac_min", "frac_max",
+            "frac_limit", "op", "limit", "n_satisfied",
+            "start_satisfied", "end_satisfied", "n_changed_vs_start",
+            "span_over_gap", "reason"]
+    return pd.DataFrame(rows).reindex(columns=cols)
 
 
 # ------------------------------------------------------------------ #
@@ -923,6 +1091,8 @@ class StatePath:
             "reconstruction": self.reconstruction,
             "disclaimer": self.disclaimer,
             "ordering": ordering,
+            "model_note": (_MODEL_NOTE if any(
+                o["kind"] == "simulation" for o in self.origins) else None),
             "goal": self.goal,
             "reference_state": self.ref,
             "states": [{"index": i, "label": lab, "origin": o}

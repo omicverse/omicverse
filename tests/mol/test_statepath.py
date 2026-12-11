@@ -470,3 +470,219 @@ def test_kras_gdp_vs_gppnhp_switch_contacts(kras_files):
     s = sp.summary().set_index("state")
     assert s.loc["6GOD", "n_satisfied"] == 3 and s.loc["4OBE", "n_satisfied"] == 0
     assert sp.evidence_kind == "experimental" and sp.reconstruction
+
+
+# ---------------------------------------------------------------- part 3
+# MDTrajectory -> frames (_md_frames) and path_progress.
+# Tiers: path_progress on DataFrames always runs; _md_frames needs
+# openmm-free mdtraj only (a trajectory is written with mdtraj, no dynamics);
+# the PTP1B check needs the PDB files; the real MD run is
+# benchmarks/mol/statepath_md.py (NOT run by the suite: CPU implicit solvent
+# is ~1 step/s here).
+_HAS_MDTRAJ = importlib.util.find_spec("mdtraj") is not None
+needs_mdtraj = pytest.mark.skipif(
+    not _HAS_MDTRAJ, reason="mdtraj not installed - MD frame tests SKIPPED, "
+                            "not passed")
+OFF = 176                                    # crystal-style numbering 177-188
+
+
+def _md_case(tmp_path, nframes=6, dt=2.0):
+    """A real mdtraj trajectory (dcd + topology pdb) of the synthetic chain,
+    with known per-frame rigid translations and a known motion of residue 179."""
+    import mdtraj as md
+    from omicverse.mol.md._types import MDTrajectory
+    res = [(n + OFF, rn, a) for n, rn, a in _chain()]
+    src = _pdb(tmp_path / "SRC.pdb", res)
+    t0 = md.load_pdb(src)
+    xyz = np.stack([t0.xyz[0] + 0.1 * k * np.array([1.0, 0.5, -0.25]) for k in range(nframes)])
+    ca3 = t0.topology.select("resSeq 179 and name CA")
+    xyz[:, ca3, 1] += 0.02 * np.arange(nframes)[:, None]         # nm
+    t = md.Trajectory(xyz, t0.topology)
+    top, dcd = str(tmp_path / "top.pdb"), str(tmp_path / "t.dcd")
+    t[0].save_pdb(top)
+    t.save_dcd(dcd)
+    tr = MDTrajectory(dcd, top, n_frames=nframes, dt_ps=dt,
+                      provenance={"wrapped": True})
+    return src, tr, xyz
+
+
+@needs_mdtraj
+def test_md_frames_numbering_units_stride_and_time(tmp_path):
+    from omicverse.mol._statepath import _md_frames
+    src, tr, xyz = _md_case(tmp_path)
+    fr = _md_frames(tr, stride=2)
+    assert len(fr) == 3
+    a = fr[0].atoms
+    assert a.res_id.min() == 177 and a.res_id.max() == 188     # crystal numbering kept
+    assert set(a.chain_id) == {"A"}
+    ref = _parse_pdb(src, "pdb")
+    assert (ref.atoms.atom_name == a.atom_name).all()
+    for j, k in enumerate((0, 2, 4)):                           # stride keeps 0,2,4
+        assert np.allclose(fr[j].atoms.coord, xyz[k] * 10.0, atol=2e-3)   # nm -> A
+        assert fr[j].meta["frame"] == k
+        # frame i of a DCD is written after (i + 1) report intervals
+        assert fr[j].meta["time_ps"] == pytest.approx((k + 1) * 2.0)
+    assert fr[0].meta["_evidence"] == "simulation"
+
+
+@needs_mdtraj
+def test_md_frame0_criteria_equal_input_pdb(tmp_path):
+    src, tr, _ = _md_case(tmp_path)
+    crit = [{"name": "D179-C182", "type": "distance", "a": (178, "CG"),
+             "b": (181, "SG")},
+            {"name": "rmsd", "type": "rmsd", "measure_on": (180, 184),
+             "fit_on": [(177, 179), (186, 188)]},
+            {"name": "angle", "type": "angle", "a": (177, "CA"),
+             "b": (178, "CA"), "c": (179, "CA")}]
+    crit[0]["a"], crit[0]["b"] = (178, "CG"), (181, "SG")
+    sp = mol.state_path(tr, crit, ref=src)
+    pdbv = mol.geometry_checks(src, crit, ref=src).set_index("name")["value"]
+    f0 = sp.checks[sp.checks["index"] == 0].set_index("name")["value"]
+    assert np.allclose(f0.values, pdbv.loc[f0.index].values, atol=5e-3)
+    assert sp.evidence_kind == "simulation" and sp.reconstruction is False
+    d = sp.to_json()
+    assert d["disclaimer"] is None
+    assert "MODEL output" in d["model_note"] and "not observations" in d["model_note"]
+    # residue 179 moves 0.2 A per frame: the criterion tracks it, it is not constant
+    rm = sp.checks[sp.checks.name == "rmsd"].value.values
+    assert rm[-1] > rm[0] + 0.1
+
+
+@needs_mdtraj
+def test_md_frames_variants_chains_and_dropped_atoms(tmp_path):
+    import mdtraj as md
+    from omicverse.mol._statepath import _md_frames
+    from omicverse.mol.md._types import MDTrajectory
+    top = md.Topology()
+    xyz = []
+    for cid, names in enumerate((("ALA", "HID", "ASH"), ("CYX", "ALA"))):
+        ch = top.add_chain()
+        for i, rn in enumerate(names):
+            r = top.add_residue(rn, ch, resSeq=100 * (cid + 1) + i)
+            for an in ("N", "CA", "C"):
+                top.add_atom(an, md.element.carbon if an != "N" else md.element.nitrogen, r)
+                xyz.append([0.38 * len(xyz), 0.0, 0.0])
+    w = top.add_chain()
+    wr = top.add_residue("HOH", w, resSeq=900)
+    top.add_atom("O", md.element.oxygen, wr)
+    xyz.append([5.0, 5.0, 5.0])
+    t = md.Trajectory(np.array([xyz, xyz]), top)
+    tp, dcd = str(tmp_path / "t.pdb"), str(tmp_path / "t.dcd")
+    t[0].save_pdb(tp)
+    t.save_dcd(dcd)
+    tr = MDTrajectory(dcd, tp, n_frames=2, dt_ps=1.0, provenance={"wrapped": True})
+    f = _md_frames(tr, 1)[0]
+    names = {int(i): n for i, n in zip(f.atoms.res_id, f.atoms.res_name)}
+    assert names[101] == "HIS" and names[102] == "ASP" and names[200] == "CYS"
+    assert sorted(set(f.atoms.chain_id)) == ["A", "B"]          # chain order, not PDB letter
+    assert 900 not in set(f.atoms.res_id)                       # water is not a residue
+    assert f.meta["dropped_atoms_by_resname"] == {"HOH": 1}
+
+
+def _checks(rows):
+    return pd.DataFrame(rows, columns=["state", "name", "type", "value", "unit",
+                                       "op", "limit", "satisfied", "reason"])
+
+
+def _row(name, v, typ="distance", op=">", lim=8.0, reason="", state="s"):
+    ok = pd.NA if np.isnan(v) or not op else bool({">": v > lim, "<": v < lim}[op])
+    return [state, name, typ, v, "A", op, lim, ok, reason]
+
+
+def _pp(path_rows, s_rows, e_rows):
+    p = _checks(path_rows)
+    p["satisfied"] = p["satisfied"].astype("boolean")
+    return mol.path_progress(p, _checks(s_rows), _checks(e_rows))
+
+
+def test_path_progress_sign_conventions_and_limit_position():
+    # increasing criterion 4 -> 12 ; decreasing criterion 10 -> 4
+    up = [_row("up", v, lim=8.0, op=">") for v in (4.0, 5.0, 6.0)]
+    dn = [_row("dn", v, lim=6.0, op="<") for v in (10.0, 9.0, 8.0)]
+    r = _pp(up + dn, [_row("up", 4.0), _row("dn", 10.0, op="<", lim=6.0)],
+            [_row("up", 12.0), _row("dn", 4.0, op="<", lim=6.0)]).set_index("name")
+    assert r.loc["up", "gap"] == 8.0 and r.loc["dn", "gap"] == -6.0
+    assert r.loc["up", "frac_max"] == pytest.approx(0.25)       # (6-4)/8
+    assert r.loc["dn", "frac_max"] == pytest.approx(1 / 3)      # (8-10)/-6
+    assert r.loc["up", "frac_mean"] == pytest.approx(0.125)
+    assert r.loc["up", "frac_limit"] == pytest.approx(0.5)      # limit 8 is half way
+    assert r.loc["dn", "frac_limit"] == pytest.approx(4 / 6)
+    assert r.loc["up", "n_satisfied"] == 0 and r.loc["dn", "n_satisfied"] == 0
+    assert r.loc["up", "start_satisfied"] == False and r.loc["up", "end_satisfied"] == True  # noqa: E712
+    assert r.loc["up", "n_changed_vs_start"] == 0
+    assert r.loc["up", "span_over_gap"] == pytest.approx(2 / 8)
+    # moving away from the end state is negative, not clipped
+    back = _pp([_row("up", 3.0)], [_row("up", 4.0)], [_row("up", 12.0)])
+    assert back.loc[0, "frac_max"] == pytest.approx(-0.125)
+
+
+def test_path_progress_reports_instead_of_inventing():
+    path = [_row("res", 17.0, typ="resolved", op="<", lim=9),
+            _row("nan_end", 3.0), _row("same", 3.0), _row("ok", 1.0),
+            _row("nofr", float("nan"))]
+    s = [_row("res", 17.0, typ="resolved", op="<", lim=9), _row("nan_end", 1.0),
+         _row("same", 3.0), _row("ok", 0.0), _row("nofr", 0.0)]
+    e = [_row("res", 1.0, typ="resolved", op="<", lim=9),
+         _row("nan_end", float("nan"), reason="substitution CYS->SER"),
+         _row("same", 3.0), _row("ok", 2.0), _row("nofr", 1.0)]
+    r = _pp(path, s, e).set_index("name")
+    assert "no place on a start->end scale" in r.loc["res", "reason"]
+    assert "substitution CYS->SER" in r.loc["nan_end", "reason"]
+    assert "do not separate" in r.loc["same", "reason"] or "coincide" in r.loc["same", "reason"]
+    assert r.loc["ok", "frac_max"] == pytest.approx(0.5)
+    assert "no frame" in r.loc["nofr", "reason"]
+    for n in ("res", "nan_end", "same", "nofr"):
+        assert np.isnan(r.loc[n, "frac_max"])                  # NaN, never 0
+
+
+def test_path_progress_rejects_multistate_endpoint():
+    two = [_row("a", 1.0, state="x"), _row("a", 2.0, state="y")]
+    with pytest.raises(ValueError, match="ONE structure"):
+        _pp([_row("a", 1.0)], two, [_row("a", 5.0)])
+
+
+def test_path_progress_basin_fluctuation_is_not_flagged_as_transition():
+    # 10 frames wobbling +-0.3 A around 0 on a 3.18 A gap: no frame satisfies
+    # the limit, furthest progress is ~10 %, and span_over_gap says how big
+    # the wobble is relative to the gap.
+    rng = np.random.default_rng(0)
+    v = np.abs(rng.normal(0.0, 0.15, 10))
+    r = _pp([_row("wpd", x, typ="rmsd", lim=1.5) for x in v],
+            [_row("wpd", 0.0, typ="rmsd", lim=1.5)],
+            [_row("wpd", 3.18, typ="rmsd", lim=1.5)]).iloc[0]
+    assert r["n_satisfied"] == 0 and r["n_changed_vs_start"] == 0
+    assert r["frac_max"] < 0.2 and r["frac_max"] < r["frac_limit"] / 2
+    assert r["span_over_gap"] == pytest.approx((v.max() - v.min()) / 3.18)
+
+
+@needs_ptp1b
+def test_path_progress_ptp1b_endpoints_are_zero_and_one(ptp1b_files):
+    f = ptp1b_files
+    sp = mol.state_path([f["1SUG"], f["1T49"]], PTP1B)
+    s = mol.geometry_checks(f["1SUG"], PTP1B, ref=f["1SUG"])
+    e = mol.geometry_checks(f["1T49"], PTP1B, ref=f["1SUG"])
+    r = mol.path_progress(sp, s, e).set_index("name")
+    assert r.loc["WPD loop displaced", "gap"] == pytest.approx(3.18, abs=0.05)
+    assert r.loc["D181 apart from C215", "gap"] == pytest.approx(13.5 - 7.7, abs=0.1)
+    for n in ("WPD loop displaced", "D181 apart from C215", "D181 near R221"):
+        assert r.loc[n, "frac_min"] == pytest.approx(0.0, abs=1e-6)
+        assert r.loc[n, "frac_max"] == pytest.approx(1.0, abs=1e-6)
+    assert "resolved" in r.loc["alpha7 released", "reason"]
+    # the WPD limit (1.5 A) lies at ~47 % of the WPD gap
+    assert r.loc["WPD loop displaced", "frac_limit"] == pytest.approx(1.5 / 3.18, abs=0.02)
+
+
+def test_path_progress_start_state_already_satisfying_is_not_a_flip():
+    # a criterion the start basin already satisfies (like "D181 near R221",
+    # satisfied by BOTH 1SUG and 1T49): satisfied in every frame, changed in none
+    sat = [_row("near", v, op="<", lim=8.0) for v in (3.5, 4.0, 4.5)]
+    r = _pp(sat, [_row("near", 3.5, op="<", lim=8.0)],
+            [_row("near", 6.1, op="<", lim=8.0)]).iloc[0]
+    assert r["n_satisfied"] == 3 and r["n_changed_vs_start"] == 0
+    assert r["start_satisfied"] and r["end_satisfied"]
+    assert r["frac_limit"] > 1.0          # the limit lies beyond the end state
+    # a genuine flip is counted
+    flip = [_row("near", v, op="<", lim=8.0) for v in (3.5, 9.0, 9.5)]
+    r2 = _pp(flip, [_row("near", 3.5, op="<", lim=8.0)],
+             [_row("near", 12.0, op="<", lim=8.0)]).iloc[0]
+    assert r2["n_changed_vs_start"] == 2 and not r2["end_satisfied"]

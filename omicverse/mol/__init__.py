@@ -46,7 +46,8 @@ Traj. analysis   ``rmsd``, ``rmsf``, ``radius_of_gyration``, ``hbonds``,
 State paths      ``state_path`` / ``geometry_checks`` — declarative geometric
                  criteria across deposited structures or MD frames, with
                  derived (never declared) ``evidence_kind`` / ``reconstruction``
-                 and per-check provenance; ``StatePath``
+                 and per-check provenance; ``StatePath``; ``path_progress`` —
+                 criteria as a fraction of the start->end gap
 Free energy      ``mmgbsa`` (end-point MM-GBSA, GPU),
                  ``alchemical_free_energy`` (FEP/TI — not implemented)
 
@@ -121,6 +122,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
     # State paths — geometric criteria across conformational states
     "geometry_checks":   ("._statepath", "geometry_checks"),
     "state_path":        ("._statepath", "state_path"),
+    "path_progress":     ("._statepath", "path_progress"),
     "StatePath":         ("._statepath", "StatePath"),
     # Binding free energy
     "mmgbsa":            (".md._mmgbsa", "mmgbsa"),
