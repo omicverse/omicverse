@@ -583,7 +583,15 @@ def _expdta(path: Optional[str]) -> Optional[str]:
 
 
 def _origin(s) -> dict:
-    """How was this structure obtained? Derived, never caller-declared."""
+    """How was this structure obtained? Derived, never caller-declared.
+
+    A ``source="pdb"`` file without an ``EXPDTA`` record (any cleaning step -
+    a biotite round trip, PDBFixer, a PyMOL save - drops it) is reported as
+    ``kind="unknown"`` and treated as a reconstruction, not refused. This
+    module's job is to make the origin *visible*, not to gatekeep: a refusal
+    is defeated by prepending one text line (``EXPDTA    X-RAY DIFFRACTION``)
+    and would trade a visible "unknown" for an invisible forgery.
+    """
     m = s.meta
     if m.get("_evidence") == "simulation":
         return {"kind": "simulation", "group": m.get("trajectory"),
@@ -594,12 +602,9 @@ def _origin(s) -> dict:
     if s.source == "pdb":
         meth = _expdta(s.path)
         if meth is None:
-            raise ValueError(
-                f"cannot establish how structure {_label_of(s, '?')!r} was "
-                "obtained: its file has no readable EXPDTA record. Pass a PDB "
-                "id / a file with EXPDTA (deposited coordinates), a "
-                "fetch_structure() result, or an MDTrajectory. The origin is "
-                "derived from the data and cannot be declared by the caller.")
+            return {"kind": "unknown", "group": "unrecorded",
+                    "source": "origin not recorded in the file",
+                    "method": None}
         if "THEORETICAL" in meth.upper():
             return {"kind": "predicted", "group": "theoretical model",
                     "source": "theoretical model (EXPDTA)", "method": meth}
@@ -736,7 +741,8 @@ class StatePath:
 
     @property
     def evidence_kind(self) -> str:
-        """``'experimental'`` | ``'simulation'`` | ``'predicted'`` | ``'mixed'``."""
+        """``'experimental'`` | ``'simulation'`` | ``'predicted'`` | ``'unknown'`` |
+        ``'mixed'`` (``unknown`` mixed with anything else is ``mixed``)."""
         return self._kind
 
     @property
@@ -750,6 +756,9 @@ class StatePath:
             return None
         what = {"experimental": "deposited experimental structures",
                 "predicted": "predicted models",
+                "unknown": "of UNKNOWN origin (no EXPDTA record in the "
+                           "file, so the origin could not be established from "
+                           "the coordinates)",
                 "mixed": "of MIXED origin (" + ", ".join(
                     sorted({o['kind'] for o in self.origins})) + ")"}[self._kind]
         return _DISCLAIMER.format(what=what)

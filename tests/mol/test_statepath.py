@@ -193,10 +193,23 @@ def test_evidence_kind_is_derived_not_set(syn, tmp_path):
     assert all("provenance" in k for k in back["checks"])
 
 
-def test_file_without_expdta_origin_is_refused(tmp_path):
+def test_file_without_expdta_is_unknown_reconstruction(tmp_path):
     p = _pdb(tmp_path / "x.pdb", _chain(), expdta=None)
-    with pytest.raises(ValueError, match="EXPDTA"):
-        mol.state_path([p], [DIST])
+    sp = mol.state_path([p], [DIST])
+    assert sp.evidence_kind == "unknown" and sp.reconstruction is True
+    j = sp.to_json()
+    assert j["states"][0]["origin"]["source"] == "origin not recorded in the file"
+    assert "UNKNOWN" in j["disclaimer"] and "could not be established" in j["disclaimer"]
+
+
+def test_unknown_plus_experimental_is_mixed(syn, tmp_path):
+    ref, _ = syn
+    p = _pdb(tmp_path / "x.pdb", _chain(), expdta=None)
+    with pytest.raises(ValueError, match="mixed"):
+        mol.state_path([ref, p], [DIST])
+    sp = mol.state_path([ref, p], [DIST], allow_mixed=True)
+    assert sp.evidence_kind == "mixed" and sp.reconstruction is True
+    assert "unknown" in sp.to_json()["disclaimer"]
 
 
 def test_mixed_sources_refused_unless_allowed(syn, tmp_path):
