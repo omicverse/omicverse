@@ -196,6 +196,31 @@ def test_installed_workflows_match_independent_backend():
     assert_frame_equal(direct.predictions, via_ov.predictions, check_exact=True)
 
 
+def test_regional_measurements_and_study_replay_match_backend(tmp_path):
+    backend = pytest.importorskip("ov_radiomics")
+    from pandas.testing import assert_frame_equal
+
+    from omicverse import radiomics
+
+    sample = radiomics.datasets.phantom()
+    for mode in ("2d", "2.5d"):
+        direct = backend.regions.extract(sample, mode=mode)
+        via_ov = radiomics.regions.extract(sample, mode=mode)
+        assert_frame_equal(direct.features, via_ov.features, check_exact=True)
+    assert radiomics.pl.roc is backend.pl.roc
+    assert_frame_equal(radiomics.recipes.catalog(), backend.recipes.catalog())
+    directory = tmp_path / "study"
+    result = radiomics.recipes.run(1, directory)
+    assert result.summary["synthetic"]
+    assert result.summary["verified_rows"] == 16
+    table = directory / "unlabeled.csv"
+    assert_frame_equal(
+        backend.recipes.predict(directory, table),
+        radiomics.recipes.predict(directory, table),
+        check_exact=True,
+    )
+
+
 def test_build_without_requested_workflow_has_actionable_error(adapter, monkeypatch):
     backend = ModuleType("ov_radiomics")
     backend.__version__ = "0.1.0"

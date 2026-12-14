@@ -6,6 +6,7 @@ Start with a synthetic image and its region of interest::
     sample = ov.radiomics.datasets.phantom()
     cohort = ov.radiomics.Radiomics.from_images(sample)
     print(len(cohort.features))
+    print(ov.radiomics.recipes.catalog())
 
 The external package owns all computations and optional imaging dependencies.
 """
@@ -20,6 +21,22 @@ _EXPORTS = (
     "backend_info",
     "read_cohort",
     "filters",
+    "io",
+    "pp",
+    "features",
+    "regions",
+    "voxel",
+    "habitat",
+    "delta",
+    "multimodal",
+    "harmonization",
+    "ml",
+    "evaluation",
+    "explain",
+    "pl",
+    "report",
+    "recipes",
+    "validation",
     "study",
     "survival",
     "reliability",
