@@ -145,7 +145,7 @@ def test_raw_missing(layered_file):
 
 @pytest.mark.parametrize("layout", ["dense", "csc"])
 def test_raw_disk_row_blocks(tmp_path, monkeypatch, layout):
-    from omicverse.io.single._read import _RawDiskMatrix
+    from omicverse.io.single import _read
 
     values = np.array([[1, 0, 1], [2, 0, 0], [3, 0, 4], [4, 0, 0]])
     raw = ad.AnnData(csc_matrix(values) if layout == "csc" else values)
@@ -154,14 +154,41 @@ def test_raw_disk_row_blocks(tmp_path, monkeypatch, layout):
     path = tmp_path / "blocks.h5ad"
     a.write_h5ad(path)
     # Cover empty columns, a split column and reordered row indices.
-    monkeypatch.setattr(_RawDiskMatrix, "_CSC_BLOCK_NNZ", 2)
+    monkeypatch.setattr(_read, "_SPARSE_BLOCK_NNZ", 2)
+    reads = {"data": [], "indices": []}
+    getitem = h5py.Dataset.__getitem__
+
+    def record_read(dataset, key):
+        result = getitem(dataset, key)
+        if dataset.name in ("/raw/X/data", "/raw/X/indices"):
+            reads[dataset.name.rsplit("/", 1)[1]].append(result.size)
+        return result
+
+    monkeypatch.setattr(h5py.Dataset, "__getitem__", record_read)
     backed = ov.read(path, storage="disk", X_key="raw/X")
     try:
         for index in [slice(1, 3), [3, 1, 3]]:
             got = backed.X[index]
             np.testing.assert_array_equal(got.toarray() if issparse(got) else got, values[index])
+        if layout == "csc":
+            for sizes in reads.values():
+                assert sizes and max(sizes) <= 2, reads
     finally:
         backed.close()
+
+
+def test_raw_csc_unsorted_across_blocks(tmp_path, monkeypatch):
+    from omicverse.io.single import _read
+
+    path = tmp_path / "unsorted.h5ad"
+    source = ad.AnnData(csc_matrix(np.ones((4, 1))))
+    source.raw = source
+    source.write_h5ad(path)
+    with h5py.File(path, "r+") as f:
+        f["raw/X/indices"][:] = [0, 2, 1, 3]
+    monkeypatch.setattr(_read, "_SPARSE_BLOCK_NNZ", 2)
+    with pytest.raises(ValueError, match="raw/X.*unsorted"):
+        ov.read(path, storage="disk", X_key="raw/X")
 
 
 @pytest.mark.parametrize("key", ["raw/X", "layers/counts"])

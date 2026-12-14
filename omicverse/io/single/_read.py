@@ -11,6 +11,9 @@ except ImportError:
 
 from ..._registry import register_function
 
+# Bound sparse reads even when a single CSC column spans many cells.
+_SPARSE_BLOCK_NNZ = 262_144
+
 
 def _log_rust_read(path: str, size_mb: float | None, elapsed: float) -> None:
     size_str = f"  ({size_mb:.1f} MB)" if size_mb is not None else ""
@@ -28,8 +31,8 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512, *, matri
     within each lane? anndata-rs panics on unsorted minor indices with a cryptic
     Rust stack trace, so we pre-flight using ``h5py``. Instead of many scattered
     lane reads (slow on networked storage) a few contiguous windows (head,
-    middle, tail; ``window_lanes`` lanes each) are read as one ``indices[s:e]``
-    slice apiece and checked vectorised. Returns ``True`` when sorted / not
+    middle, tail; ``window_lanes`` lanes each) are checked in bounded blocks.
+    Returns ``True`` when sorted / not
     sparse / can't be checked, ``False`` only when a violation is found.
     """
     try:
@@ -51,7 +54,7 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512, *, matri
                 return True
             if "indptr" not in X or "indices" not in X:
                 return True
-            indptr = np.asarray(X["indptr"][:], dtype=np.int64)
+            indptr = X["indptr"]
             indices_d = X["indices"]
             n_lanes = indptr.shape[0] - 1
             if n_lanes <= 0:
@@ -63,17 +66,18 @@ def _h5ad_csr_sorted(path, n_windows: int = 3, window_lanes: int = 512, *, matri
                 starts = np.linspace(0, n_lanes - w, n_windows).astype(np.int64)
             for a in sorted({int(x) for x in starts}):
                 b = min(a + w, n_lanes)
-                s, e = int(indptr[a]), int(indptr[b])
-                if e - s <= 1:
-                    continue
-                idx = np.asarray(indices_d[s:e]).astype(np.int64, copy=False)
-                bad = np.diff(idx) < 0
-                # a drop across a lane boundary is legitimate
-                bounds = indptr[a + 1:b] - s  # first position of lanes a+1..b-1
-                bounds = bounds[(bounds > 0) & (bounds < idx.size)]
-                bad[bounds - 1] = False
-                if bad.any():
-                    return False
+                offsets = np.asarray(indptr[a:b + 1], dtype=np.int64)
+                s, e = int(offsets[0]), int(offsets[-1])
+                # Overlap by one to catch inversions across block boundaries.
+                for lo in range(s, e - 1, _SPARSE_BLOCK_NNZ - 1):
+                    hi = min(lo + _SPARSE_BLOCK_NNZ, e)
+                    idx = indices_d[lo:hi]
+                    bad = idx[1:] < idx[:-1]
+                    # A drop across a row (CSR) or column (CSC) is legitimate.
+                    bounds = offsets[(offsets > lo) & (offsets < hi)]
+                    bad[bounds - lo - 1] = False
+                    if bad.any():
+                        return False
         return True
     except Exception:
         return True
@@ -99,8 +103,6 @@ def _resolve_disk_matrix_key(layer, X_key):
 
 class _RawDiskMatrix:
     """Slice raw/X independently of the backend's shared raw snapshot handle."""
-
-    _CSC_BLOCK_NNZ = 262_144
 
     def __init__(self, path, shape, dtype, sparse_dataset):
         self.path = os.path.abspath(path)
@@ -132,7 +134,7 @@ class _RawDiskMatrix:
             # Restrict each read to a block of columns before filtering rows.
             pointers = matrix["indptr"][:]
             blocks = []
-            block_nnz = 262_144
+            block_nnz = _SPARSE_BLOCK_NNZ
             start = 0
             while start < self.shape[1]:
                 stop = np.searchsorted(pointers, int(pointers[start]) + block_nnz, side="right") - 1

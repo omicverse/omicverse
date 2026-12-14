@@ -115,8 +115,11 @@ def test_effective_cpu_count(tmp_path, monkeypatch):
     none = str(tmp_path / "none")
     kw = dict(v2_path=str(p), v1_quota=none, v1_period=none)
     p.write_text("200000 100000\n")
-    aff = len(os.sched_getaffinity(0))
-    assert _backend.effective_cpu_count({}, **kw) == min(aff, 2)
+    monkeypatch.setattr(os, "sched_getaffinity", lambda pid: {0}, raising=False)
+    assert _backend.effective_cpu_count({}, **kw) == 1
+    monkeypatch.delattr(os, "sched_getaffinity")
+    monkeypatch.setattr(os, "cpu_count", lambda: 4)
+    assert _backend.effective_cpu_count({}, **kw) == 2
     assert _backend.effective_cpu_count({"SLURM_CPUS_PER_TASK": "1"}, **kw) == 1
     assert _backend.effective_cpu_count({"OMP_NUM_THREADS": "7"}, **kw) == 7  # user wins
     assert _backend.default_threads(3) == 3 and _backend.default_threads(None) >= 1
