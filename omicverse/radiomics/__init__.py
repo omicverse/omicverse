@@ -1,10 +1,32 @@
-"""Optional radiomics integration backed by the independent ov-radiomics package."""
+"""Optional access to the independently distributed ov-radiomics package.
+
+Start with a synthetic image and its region of interest::
+
+    import omicverse as ov
+    sample = ov.radiomics.datasets.phantom()
+    cohort = ov.radiomics.Radiomics.from_images(sample)
+    print(len(cohort.features))
+
+The external package owns all computations and optional imaging dependencies.
+"""
 
 from importlib import import_module
 from types import ModuleType
 from typing import Any, List
 
 _EXPORTS = (
+    "Radiomics",
+    "datasets",
+    "backend_info",
+    "read_cohort",
+    "filters",
+    "study",
+    "survival",
+    "reliability",
+    "FeatureSelector",
+    "SplitPlan",
+    "rank_features",
+    "load_inference",
     "image",
     "mask",
     "ImageSample",
@@ -55,7 +77,14 @@ def _load() -> ModuleType:
 def __getattr__(name: str) -> Any:
     if name not in _EXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    return getattr(_load(), name)
+    backend = _load()
+    try:
+        return getattr(backend, name)
+    except AttributeError as exc:
+        raise ImportError(
+            f"The installed ov-radiomics build does not expose {name!r}. "
+            "Use a wheel containing this workflow. " + _INSTALL
+        ) from exc
 
 
 def __dir__() -> List[str]:

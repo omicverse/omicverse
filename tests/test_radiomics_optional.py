@@ -168,3 +168,37 @@ def test_small_array_tutorial_matches_independent_package_exactly():
     direct = tutorial["extract_small_array"](backend)
     adapted = tutorial["extract_small_array"](radiomics)
     assert_frame_equal(direct, adapted, check_exact=True)
+
+
+def test_installed_workflows_match_independent_backend():
+    backend = pytest.importorskip("ov_radiomics")
+    from pandas.testing import assert_frame_equal
+
+    import omicverse as ov
+
+    api = ov.radiomics
+    sample = api.datasets.phantom()
+    for profile, count in (("original", 107), ("transforms", 572)):
+        direct = backend.Radiomics.from_images(sample, profile=profile)
+        adapted = api.Radiomics.from_images(sample, profile=profile)
+        assert len(adapted.features) == count
+        assert_frame_equal(direct.data, adapted.data, check_exact=True)
+        assert direct.data.attrs == adapted.data.attrs
+    table = api.datasets.survival()
+    direct = backend.Radiomics(table, features=["age", "score"]).survival()
+    via_ov = api.Radiomics(table, features=["age", "score"]).survival()
+    assert_frame_equal(direct.predictions, via_ov.predictions, check_exact=True)
+    cohort = api.datasets.binary()
+    terms = ["volume", "texture", "age"]
+    direct = backend.Radiomics(cohort, features=terms).compare(center="center")
+    via_ov = api.Radiomics(cohort, features=terms).compare(center="center")
+    assert_frame_equal(direct.metrics, via_ov.metrics, check_exact=True)
+    assert_frame_equal(direct.predictions, via_ov.predictions, check_exact=True)
+
+
+def test_build_without_requested_workflow_has_actionable_error(adapter, monkeypatch):
+    backend = ModuleType("ov_radiomics")
+    backend.__version__ = "0.1.0"
+    monkeypatch.setattr(adapter, "_load", lambda: backend)
+    with pytest.raises(ImportError, match="does not expose 'Radiomics'"):
+        adapter.Radiomics

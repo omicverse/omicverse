@@ -47,3 +47,10 @@ if __name__ == "__main__":
     assert_frame_equal(direct, adapted, check_exact=True)
     print(direct.to_string(index=False))
     print("The independent package and omicverse.radiomics tables are equal.")
+    sample = radiomics.datasets.phantom()
+    measured = radiomics.Radiomics.from_images(sample)
+    assert len(measured.features) == 107
+    assert_frame_equal(
+        measured.data, ov_radiomics.Radiomics.from_images(sample).data, check_exact=True
+    )
+    print("3D Original features:", len(measured.features))
