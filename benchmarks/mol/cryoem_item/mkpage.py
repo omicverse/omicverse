@@ -7,6 +7,16 @@ import fsc, score
 W = pathlib.Path("work"); D = pathlib.Path("data")
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path("page")
 OUT.mkdir(exist_ok=True)
+def _iso(sub, n_res, vx, per_res_A3=110.0):
+    """The level whose enclosed volume matches the protein's own volume."""
+    want = n_res * per_res_A3 / vx**3
+    frac = min(0.45, want / sub.size)
+    lo  = float(np.quantile(sub, 1 - frac))
+    hi  = float(np.quantile(sub, 1 - frac * 0.45))
+    print(f"iso by volume: {want:.0f} voxels = {100*frac:.1f}% of the box -> "
+          f"{lo:.4f} (tight {hi:.4f})")
+    return [round(lo, 4), round(hi, 4)]
+
 R = json.load(open(W/"rounds.json"))
 VS = list(R["scores"])
 
@@ -69,8 +79,11 @@ for v in VS:
         R["scores"][v].pop(f"fsc_{t}_0.5_A", None)
 d = {"versions": VS, "scores": R["scores"], "meta": R["meta"], "prep": R["prep"],
      "n_frames": len(frames), "per_leg": K,
-     "iso": [round(float(np.percentile(sub, 99.4)), 4),
-             round(float(np.percentile(sub, 99.85)), 4)]}
+     # Contour by VOLUME, not by percentile-of-everything. 293 residues occupy
+     # about 110 A^3 each, so the molecular envelope is ~9% of this cropped box.
+     # The previous level (99.4th percentile) enclosed 0.6% and showed almost
+     # nothing -- fragments of the strongest density, not a surface.
+     "iso": _iso(sub, 293, cvx)}
 (OUT/"data.js").write_text("window.__CRYO__ = " + json.dumps(d, separators=(",",":")) + ";\n")
 print(f"data.js {(OUT/'data.js').stat().st_size/1e3:.0f} KB  iso {d['iso']}")
 for v in VS:
