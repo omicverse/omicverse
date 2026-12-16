@@ -22,7 +22,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional, Union
 
-from . import _html, _plots, _scanner
+# _html, _plots and _scanner are bound lazily: _plots imports matplotlib, while
+# ov.pp.qc reaches this package only for the pure-stdlib decorators in
+# ._provenance. Not measurable above the noise on a 4-core box, but it keeps
+# the plotting stack off the import path of a preprocessing call.
+_SUBMODULES = ('_html', '_plots', '_scanner')
 from ._provenance import (
     PROVENANCE_KEY,
     clear_provenance,
@@ -81,3 +85,17 @@ __all__ = [
     "track",
     "PROVENANCE_KEY",
 ]
+
+
+def __getattr__(name):
+    """Resolve the lazily bound submodules (PEP 562)."""
+    if name in _SUBMODULES:
+        import importlib
+        mod = importlib.import_module(f".{name}", __name__)
+        globals()[name] = mod
+        return mod
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | set(_SUBMODULES))
