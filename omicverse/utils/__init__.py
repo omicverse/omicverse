@@ -78,6 +78,8 @@ Examples:
 # rather than at import of omicverse.utils.
 # ---------------------------------------------------------------------------
 _LAZY = {
+    'read_gtf': ('_genomics', 'read_gtf'),
+    'Gtf': ('_genomics', 'Gtf'),
     'Array': ('_lsi', 'Array'),
     'DefaultOverrideWarning': ('_provenance', 'DefaultOverrideWarning'),
     'LDA_topic': ('_cluster', 'LDA_topic'),

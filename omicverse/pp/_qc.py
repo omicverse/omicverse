@@ -12,11 +12,10 @@ from typing import Union, Optional, Sequence, Tuple, List, Dict
 import pandas as pd 
 import anndata
 import numpy as np
-import matplotlib.pyplot as plt
+# matplotlib and seaborn were imported here but never used; the only mention
+# of PdfPages is inside a comment. seaborn alone costs 1.9 s to import, paid
+# by every first call to ov.pp.qc.
 from scipy import sparse 
-from matplotlib.backends.backend_pdf import PdfPages 
-from matplotlib import rcParams
-import seaborn as sns
 from scipy.sparse import issparse
 
 from .._settings import settings,print_gpu_usage_color,EMOJI,add_reference,Colors
