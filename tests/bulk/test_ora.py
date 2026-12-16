@@ -67,6 +67,25 @@ def test_odds_ratio_matches_haldane_anscombe_2x2():
     assert abs(row["Combined Score"] - expected_combined) < 1e-12
 
 
+@pytest.mark.parametrize("background", [20, np.int64(20), "20"])
+def test_background_must_cover_query_and_term(background):
+    from omicverse.bulk._ora import enrichr
+
+    query = [f"G{i}" for i in range(20)]
+    sets = {"Partial": [f"G{i}" for i in range(10, 30)]}
+    with pytest.raises(ValueError, match="background.*20.*Partial.*30"):
+        enrichr(query, sets, background=background)
+
+
+def test_background_equal_to_union_is_valid():
+    from omicverse.bulk._ora import enrichr
+
+    query = ["A", "B"]
+    sets = {"Partial": ["B", "C"]}
+    result = enrichr(query, sets, background=3)
+    assert result.res2d.loc[0, "Odds Ratio"] == pytest.approx(1 / 3)
+
+
 def test_bh_fdr_is_monotone_and_bounded():
     from omicverse.bulk._ora import _bh_fdr
 
