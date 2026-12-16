@@ -63,6 +63,7 @@ def from_anndata(
     if title is None:
         title = out.stem.replace("_", " ").title()
 
+    from . import _html, _plots, _scanner
     steps = _scanner.scan(adata)
     # Key plots by the step's position in the ordered list so duplicate
     # step names (e.g. two umap runs) don't collide.

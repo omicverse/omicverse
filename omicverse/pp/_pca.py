@@ -795,37 +795,6 @@ def pca(  # noqa: PLR0912, PLR0913, PLR0915
         msg = "Cannot use `layer` and `chunked` at the same time."
         raise NotImplementedError(msg)
 
-    # 'auto' picks by shape. covariance_eigh forms a p x p covariance and
-    # eigendecomposes it: O(p^3), independent of n, so it wins only when n is
-    # large relative to p. Measured on this machine (k=50, 4 threads), seconds:
-    #
-    #      n       p   covariance_eigh   arpack
-    #   2312    2000       1.68           0.34     arpack 4.9x
-    #  10000    2000       1.98           1.50     arpack 1.3x
-    #  20000    2000       2.22           2.85     cov_eigh 1.3x
-    # 100000    2000       5.13          14.07     cov_eigh 2.8x
-    #   2000    5000      21.77           0.75     arpack 29x
-    #  50000     500       0.20           2.04     cov_eigh 10x
-    #
-    # The crossover sits at n ~ 10p, which is also sklearn's own rule. The
-    # previous default was covariance_eigh for every shape, so a 2,312 x 2,000
-    # slice -- an ordinary Visium section -- paid 5x, and a wide matrix 29x.
-    #
-    # arpack rather than randomized for the small-n branch: on that slice
-    # randomized disagreed with the exact solution on PCs 43-49, where the
-    # eigenvalue gaps are under 3%, and recovered the 50-d subspace only to a
-    # smallest principal angle of cos 0.26. arpack matches exactly (cos 1.000000,
-    # pairwise-distance r = 1.00000000) and is still 4.9x faster than
-    # covariance_eigh here.
-    if svd_solver == "auto" and not chunked:
-        try:
-            _shape = getattr(data, "shape", None)
-            if _shape is not None and len(_shape) == 2:
-                _n, _p = int(_shape[0]), int(_shape[1])
-                svd_solver = "covariance_eigh" if _n >= 10 * _p else "arpack"
-        except Exception:
-            svd_solver = "covariance_eigh"
-
     # chunked calculation is not randomized, anyways
     if svd_solver in {"auto", "randomized"} and not chunked:
         logg.info(
@@ -1322,6 +1291,32 @@ def pca(  # noqa: PLR0912, PLR0913, PLR0915
                         svd_solver, PCA, sparse=isinstance(X, CSBase)
                     )
                     from .._backend import resolve_backend
+                    # Resolve 'auto' here, where X is the matrix that will
+                    # actually be decomposed. Using the AnnData's own shape is
+                    # wrong whenever mask_var / HVG selects a subset: a
+                    # 1500 x 400 object whose PCA runs on 100 genes looks like
+                    # n < 10p from outside and n >= 10p from in here.
+                    #
+                    # covariance_eigh forms a p x p covariance and
+                    # eigendecomposes it: O(p^3), independent of n, so it wins
+                    # only when n is large relative to p. Measured (k=50,
+                    # 4 threads, seconds):
+                    #
+                    #      n       p   covariance_eigh   arpack
+                    #   2312    2000       1.68           0.34    arpack 4.9x
+                    #  20000    2000       2.22           2.85    cov_eigh 1.3x
+                    # 100000    2000       5.13          14.07    cov_eigh 2.8x
+                    #   2000    5000      21.77           0.75    arpack 29x
+                    #
+                    # The crossover is at n ~ 10p, which is sklearn's rule too.
+                    # Small problems keep covariance_eigh: it is exact and cheap
+                    # there, and switching solvers would break the bit-for-bit
+                    # agreement between the dense and implicit-centering paths.
+                    if svd_solver == "auto":
+                        _n, _p = int(X.shape[0]), int(X.shape[1])
+                        svd_solver = ("covariance_eigh"
+                                      if (_n >= 10 * _p or max(_n, _p) <= 500)
+                                      else "arpack")
                     if (resolve_backend(backend) == "cpp" and svd_solver == "covariance_eigh"
                             and not isinstance(X, CSBase)):
                         # Same covariance_eigh steps; the eigendecomposition on
