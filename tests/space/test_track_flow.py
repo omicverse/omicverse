@@ -163,3 +163,16 @@ def test_minimum_cycle_constraint(synthetic):
     kids = C[(C.parent >= 0) & (C.fate == "divided")]
     assert ((kids.end - kids.start) >= 0.5 * info["median_cycle"]).all()
     assert info["diameter"] > 10
+
+
+def test_report_mitotic_movie_keeps_mitotic_cue(synthetic):
+    """Cells that round up before dividing: the growth check is satisfied by the
+    mitotic cue, so 'auto' keeps it and raises no under-detection warning."""
+    movie, labels, truth, founders, cells = synthetic
+    res = track_lineage(labels, movie, signal=None, verbose=False, long_gap=60,
+                        max_gap=10, windows=3)
+    rep = res["report"]
+    assert rep["division_cue"] == "mitotic"
+    assert rep["n_divisions"] == len(res["divisions"])
+    assert not any("under-detection" in w for w in rep["warnings"])
+    assert 0.0 <= rep["frac_cells_without_fate"] <= 1.0

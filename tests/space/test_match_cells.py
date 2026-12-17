@@ -142,3 +142,72 @@ def test_register_images_recovers_rotation_and_warp():
     err = np.linalg.norm(mapping(p) - truth(p), axis=1)
     assert np.median(err) < 2.0, (np.median(err), info["rotation"])
     assert np.mean(err < 5.0) > 0.9
+
+
+def test_report_points_path():
+    fixed, moving, f_ids, m_ids, truth = _scene(5)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              return_info=True)
+    rep = info["report"]
+    assert rep["path"] == "points"
+    assert rep["n_matched"] == len(pairs)
+    assert rep["n_candidates"] >= rep["n_matched"] * 0.9
+    assert 0.8 <= rep["matched_fraction"] <= 1.05
+    assert rep["residual_quantiles"]["p90"] <= info["max_distance"] + 1e-9
+    assert set(rep["timing"]) >= {"register", "assign", "total"}
+    assert rep["warnings"] == []
+
+
+def test_report_warns_when_the_cap_binds():
+    """A cap far below the residual scale cuts true pairs: the report says so."""
+    fixed, moving, f_ids, m_ids, truth = _scene(6, noise=2.0)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              max_distance=1.2, return_info=True)
+    rep = info["report"]
+    assert rep["n_gated_out"] > 0
+    assert any("low recall" in w or "crowd the cap" in w for w in rep["warnings"]), rep
+
+
+def _cells_and_images(seed=0, theta=33.0, warp=12.0, zoom=1.0):
+    """Images of _tissue_images plus their cell centroids (ground truth by index)."""
+    from scipy import ndimage
+
+    fixed, moving, truth = _tissue_images(seed=seed, theta=theta, warp=warp)
+    rng = np.random.default_rng(seed)
+    S = 520
+    pts = _cells(1100, S, 12.0, rng)            # same draw as inside _tissue_images
+    f = pts - 90.0
+    in_f = np.all((f > 3) & (f < 337), axis=1)
+    m = truth(f)
+    in_m = np.all((m > 3) & (m < 457), axis=1)
+    keep = in_f & in_m
+    fx, mx = f[in_f], m[in_m]
+    f_ids, m_ids = np.where(in_f)[0], np.where(in_m)[0]
+    if zoom != 1.0:
+        fixed = ndimage.zoom(fixed, zoom, order=1)
+        moving = ndimage.zoom(moving, zoom, order=1)
+        fx, mx = fx * zoom, mx * zoom
+    return fixed, moving, fx, mx, f_ids, m_ids, set(np.where(keep)[0])
+
+
+def test_images_at_fine_sampling_use_working_resolution():
+    """Twice-finer pixels (nuclei ~2x farther apart in px): registration runs at the
+    working resolution, keeps accuracy, and reports in input units."""
+    import time
+
+    fixed, moving, fx, mx, f_ids, m_ids, truth = _cells_and_images(zoom=2.0)
+    t = time.time()
+    pairs, info = match_cells(fx, mx, fixed_ids=f_ids, moving_ids=m_ids, fixed_image=fixed,
+                              moving_image=moving, return_info=True,
+                              image_kwargs={"rotations": np.arange(0, 360, 8.0),
+                                            "scales": [1.0], "allow_flip": False})
+    dt = time.time() - t
+    p, r = _prf(pairs, truth)
+    assert p >= 0.95 and r >= 0.9, (p, r)
+    assert info["work_scale"] > 1.4
+    rep = info["report"]
+    assert rep["path"] == "images" and rep["work_scale"] > 1.4
+    # distances and the cap are in input pixels
+    assert abs(rep["max_distance"] - info["max_distance"]) < 1e-6
+    assert (pairs.distance <= info["max_distance"] + 1e-6).all()
+    assert rep["timing"]["total"] <= dt + 1.0
