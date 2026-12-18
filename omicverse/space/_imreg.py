@@ -245,7 +245,16 @@ def _block_displacements(fixed, warped, valid, grid, half, radius, min_score,
     return np.array(pts, float), np.array(disp, float), np.array(score, float)
 
 
-_ECC_BUDGET = 15000     # ECC starts per pass searched exhaustively
+# ECC starts per pass that are all run to convergence. Above it, every block is
+# first screened with short runs (``_ECC_SCREEN_ITERS`` iterations); a block
+# whose best short-run correlation stays below ``min_cc - _ECC_SCREEN_MARGIN``
+# is skipped, the others are run to convergence from their
+# ``_ECC_SCREEN_KEEP`` best starts. Small fields (a few thousand starts) keep
+# the exhaustive search; on 600-800 px fields it is 5-10x faster.
+_ECC_BUDGET = 15000
+_ECC_SCREEN_ITERS = 10
+_ECC_SCREEN_MARGIN = 0.25
+_ECC_SCREEN_KEEP = 5
 
 
 def _ecc_pass(fixed, warped, half, grid, good_above, bad_below, min_cc, shifts, stretches):
@@ -264,9 +273,9 @@ def _ecc_pass(fixed, warped, half, grid, good_above, bad_below, min_cc, shifts, 
     H, W = fixed.shape
     F32, W32 = fixed.astype(np.float32), warped.astype(np.float32)
     crit = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 200, 1e-5)
-    crit_screen = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 10, 1e-4)
-    screen_cc = min_cc - 0.25
-    n_full = 5
+    crit_screen = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, _ECC_SCREEN_ITERS, 1e-4)
+    screen_cc = min_cc - _ECC_SCREEN_MARGIN
+    n_full = _ECC_SCREEN_KEEP
     pts, disp, kind = [], [], []
     c0 = np.array([half, half], float)
     poor, order = [], []          # order: raster position of every block kept
@@ -452,9 +461,10 @@ def register_images(
         translation and similarity searches cannot reach. 0 disables; skipped
         with a warning if OpenCV is missing.
     global_pose
-        ``info['global_pose']`` of an earlier call on the same images with
-        the same pose grid: skips the (costly) global pose search, e.g. when
-        trying several deformable settings.
+        The global pose of an earlier ``register_images(..., _pose_only=True)``
+        call on the same images with the same pose grid: skips the (costly)
+        pose search, e.g. when trying several deformable settings. The result
+        is identical to a call without it.
     local_affine
         Retry poorly matching blocks (translation-only NCC < 0.6) under the
         local scale/rotation hypotheses inside every pyramid level. It follows
@@ -629,8 +639,5 @@ def register_images(
                      "flip": bool(flip), "n_vote_inliers": int(ok.sum()),
                      "levels": level_info, "local_affine": bool(local_affine),
                      "ecc_moved_blocks": n_ecc,
-                     "global_pose": {"vote_fraction": float(frac),
-                                     "vote": (frac, th, s, flip, A, lo, c, pts, offs,
-                                              centre, peak)},
                      "final_correlation": corr,
                      "overlap_fraction": float(good.mean())}

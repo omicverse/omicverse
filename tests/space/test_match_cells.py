@@ -287,3 +287,83 @@ def test_work_scale_is_continuous():
     assert abs(info["work_scale"] - 1.2) < 1e-6
     p, r = _prf(pairs, truth)
     assert p >= 0.95 and r >= 0.85, (p, r)
+
+
+def test_adaptive_gate_rejects_unknown_values():
+    fixed, moving, *_ = _scene(0)
+    with pytest.raises(ValueError):
+        match_cells(fixed, moving, adaptive_gate="Auto")
+
+
+def test_work_scale_rule_has_no_step():
+    from omicverse.space._cellmatch import _work_scale
+
+    assert _work_scale(18.0 * 1.04, 18.0) == 1.0
+    assert abs(_work_scale(18.0 * 1.06, 18.0) - 1.06) < 1e-12
+    assert abs(_work_scale(18.0 * 1.39, 18.0) - 1.39) < 1e-12
+    assert _work_scale(40.0, None) == 1.0
+
+
+def test_batched_template_matching_equals_skimage():
+    from skimage.feature import match_template
+    from omicverse.space._imreg import _match_templates
+
+    rng = np.random.default_rng(0)
+    img = rng.random((90, 110))
+    img[:20] = 0.0                                             # blank band
+    tpls = [img[y - 6:y + 7, x - 6:x + 7] for x, y in [(30, 40), (80, 60), (50, 10)]]
+    tpls.append(np.full((13, 13), 0.5))                        # constant template
+    for t, res in zip(tpls, _match_templates(img, tpls)):
+        assert np.array_equal(res, match_template(img, t))
+
+
+def test_ecc_screening_agrees_with_exhaustive_search():
+    """Above the budget, ECC screens blocks with short runs; the blocks it
+    moves and their displacements agree with the exhaustive search."""
+    pytest.importorskip("cv2")
+    from scipy import ndimage
+    import omicverse.space._imreg as IR
+
+    rng = np.random.default_rng(2)
+    S = 200
+    nuc = np.zeros((S, S))
+    p = _cells(260, S, 9.0, rng)
+    nuc[p[:, 1].astype(int), p[:, 0].astype(int)] = 1.0
+    fixed = ndimage.gaussian_filter(nuc, 2.0)
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    # a local anisotropic stretch around the centre that block matching misses
+    w = np.exp(-((xx - 100) ** 2 + (yy - 100) ** 2) / (2 * 30.0 ** 2))
+    warped = ndimage.map_coordinates(fixed, [yy + 6 * w * (yy - 100) / 30,
+                                             xx - 6 * w * (xx - 100) / 30], order=1)
+    kw = dict(half=24, grid=12, good_above=0.6, bad_below=0.5, min_cc=0.8,
+              shifts=(-24, -12, 0, 12, 24), stretches=[np.eye(2), np.diag([0.6, 1.2]),
+                                                       np.diag([1.2, 0.6])])
+    old = IR._ECC_BUDGET
+    try:
+        IR._ECC_BUDGET = 1e18
+        p_ex, d_ex, k_ex = IR._ecc_pass(fixed, warped, **kw)
+        IR._ECC_BUDGET = 0
+        p_sc, d_sc, k_sc = IR._ecc_pass(fixed, warped, **kw)
+    finally:
+        IR._ECC_BUDGET = old
+    ex = {tuple(q): d for q, d, k in zip(p_ex, d_ex, k_ex) if k == 1}
+    sc = {tuple(q): d for q, d, k in zip(p_sc, d_sc, k_sc) if k == 1}
+    assert len(ex) >= 3
+    common = set(ex) & set(sc)
+    assert len(common) >= 0.8 * len(ex), (len(ex), len(sc), len(common))
+    diff = [np.linalg.norm(ex[q] - sc[q]) for q in common]
+    assert np.median(diff) < 0.5
+    # anchors (well-matching blocks) are identical, in raster order
+    assert np.array_equal(p_ex[k_ex == 0], p_sc[k_sc == 0])
+
+
+def test_global_pose_reuse_is_identical():
+    from omicverse.space._imreg import register_images
+
+    fixed, moving, _ = _tissue_images()
+    kw = dict(rotations=[25.0, 33.0, 41.0], scales=[1.0], allow_flip=False, ecc_rounds=0)
+    m1 = register_images(fixed, moving, **kw)
+    pose = register_images(fixed, moving, _pose_only=True, **kw)
+    m2 = register_images(fixed, moving, global_pose=pose, **kw)
+    q = np.random.default_rng(0).uniform(20, 320, (300, 2))
+    assert np.array_equal(m1(q), m2(q))
