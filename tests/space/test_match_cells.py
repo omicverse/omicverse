@@ -211,3 +211,79 @@ def test_images_at_fine_sampling_use_working_resolution():
     assert abs(rep["max_distance"] - info["max_distance"]) < 1e-6
     assert (pairs.distance <= info["max_distance"] + 1e-6).all()
     assert rep["timing"]["total"] <= dt + 1.0
+
+
+# --- binding distance cap: adaptive gate, structured flag, overlap -------------
+def test_adaptive_gate_recovers_pairs_cut_by_a_binding_cap():
+    """Noisy centroids put residuals near the default cap (0.5 x spacing): the
+    gate adapts to the residual scale of confident pairs and recovers true
+    pairs without adding wrong ones."""
+    fixed, moving, f_ids, m_ids, truth = _scene(7, noise=2.0)
+    off, info_off = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                                adaptive_gate=False, return_info=True)
+    on, info_on = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              return_info=True)
+    p0, r0 = _prf(off, truth)
+    p1, r1 = _prf(on, truth)
+    assert r1 >= r0 + 0.03, (r0, r1)
+    assert p1 >= p0 - 0.01, (p0, p1)
+    rep = info_on["report"]
+    (b,) = rep["binding"]
+    assert b["parameter"] == "max_distance" and b["action"] == "adapted"
+    assert b["n_matched_after"] > b["n_matched_before"]
+    assert rep["gate"]["adapted"] and rep["gate"]["final"] > rep["gate"]["initial"]
+    assert rep["gate"]["final"] <= 0.75 * rep["spacing"] + 1e-9
+    assert (on.distance <= info_on["max_distance"] + 1e-9).all()
+    assert on.moving_id.is_unique and on.fixed_id.is_unique
+    # with the gate off the same binding is reported, as kept
+    (b0,) = info_off["report"]["binding"]
+    assert b0["action"] == "kept" and b0["suggestion"]
+
+
+def test_binding_flag_kept_for_an_explicit_cap():
+    fixed, moving, f_ids, m_ids, _ = _scene(6, noise=2.0)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              max_distance=1.2, return_info=True)
+    rep = info["report"]
+    assert [b["action"] for b in rep["binding"]] == ["kept"]
+    assert not rep["gate"]["adapted"] and info["max_distance"] == 1.2
+    assert any("binding parameter max_distance" in w for w in rep["warnings"])
+
+
+def test_no_binding_on_clean_data():
+    fixed, moving, f_ids, m_ids, _ = _scene(0)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    assert info["report"]["binding"] == [] and not info["report"]["gate"]["adapted"]
+
+
+def test_overlap_counts_cells_without_a_partner():
+    """In-overlap counts come from the other side's footprint, so cells whose
+    partner was not segmented (20% dropout) are still counted."""
+    fixed, moving, f_ids, m_ids, truth = _scene(1, drop=0.2)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    rep = info["report"]
+    rng = np.random.default_rng(1)
+    tissue = _cells(700, 520, 12.0, rng)
+    # real moving cells inside the fixed field (fixed field: 60..400 in tissue);
+    # the report also counts the spurious detections there (8% of all cells)
+    real = m_ids[m_ids >= 0]
+    n_true = int(np.all((tissue[real] > 60) & (tissue[real] < 400), axis=1).sum())
+    assert n_true <= rep["n_moving_in_overlap"] <= 1.15 * n_true, (rep["n_moving_in_overlap"], n_true)
+    assert rep["n_moving_in_overlap"] > len(truth)
+
+
+def test_work_scale_is_continuous():
+    """A spacing 1.2x work_spacing is resampled (a step at 1.4x used to leave
+    such fields at full resolution, several times slower)."""
+    from omicverse.space._cellmatch import nn_spacing
+
+    fixed, moving, fx, mx, f_ids, m_ids, truth = _cells_and_images()
+    ws = nn_spacing(fx) / 1.2
+    pairs, info = match_cells(fx, mx, fixed_ids=f_ids, moving_ids=m_ids, fixed_image=fixed,
+                              moving_image=moving, return_info=True, work_spacing=ws,
+                              image_kwargs={"rotations": np.arange(0, 360, 8.0),
+                                            "scales": [1.0], "allow_flip": False,
+                                            "local_affine": False})
+    assert abs(info["work_scale"] - 1.2) < 1e-6
+    p, r = _prf(pairs, truth)
+    assert p >= 0.95 and r >= 0.85, (p, r)
