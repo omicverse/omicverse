@@ -8,7 +8,7 @@ import pytest
 pytest.importorskip("mcp")
 pytest.importorskip("starlette")
 
-from omicverse.mcp.server import (
+from omicverse.mcp.server import (  # noqa: E402
     _is_loopback_host,
     _local_transport_allowlists,
     _LocalHostHeaderGuard,
@@ -32,7 +32,9 @@ def test_allowlists_cover_the_bound_port_and_nothing_else():
 
 
 class _Recorder:
-    def __init__(self): self.called = False
+    def __init__(self):
+        self.called = False
+
     async def __call__(self, scope, receive, send):
         self.called = True
         await send({"type": "http.response.start", "status": 200, "headers": []})
@@ -44,8 +46,13 @@ def _run(guard, headers):
     sent = []
     scope = {"type": "http", "method": "POST", "path": "/mcp",
              "headers": [(k.encode(), v.encode()) for k, v in headers.items()]}
-    async def send(msg): sent.append(msg)
-    async def receive(): return {"type": "http.request", "body": b"{}"}
+
+    async def send(msg):
+        sent.append(msg)
+
+    async def receive():
+        return {"type": "http.request", "body": b"{}"}
+
     asyncio.run(guard(scope, receive, send))
     return sent[0]["status"]
 
