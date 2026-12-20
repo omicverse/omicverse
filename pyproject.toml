@@ -322,7 +322,7 @@ tests = [
 ]
 
 mcp = [
-  "mcp>=1.0; python_version >= '3.10'",
+  "mcp>=1.0,<2.0; python_version >= '3.10'",
   # The MCP server advertises ov.pp.leiden as a tool, so installing the mcp
   # extra has to be enough to run it. leidenalg is deliberately not a core
   # dependency -- it carries a C extension and is not wheel-available
