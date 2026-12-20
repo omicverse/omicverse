@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "omicverse"
-version = "2.4.3"
+version = "2.5.0"
 description = "OmicVerse: A single pipeline for exploring the entire transcriptome universe"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -84,7 +84,7 @@ dependencies = [
     # edgeR port used by pyDEG (edger/edgepy) and Milo; R-parity tested.
     'pyedger>=0.2.2',
     # limma port used by pyDEG (limma, continuous_deg, timecourse_deg); R-parity tested.
-    'python-limma>=0.1.1',
+    'python-limma>=0.1.2',
     #'cvxpy>=1.3',
     # anndata 0.12 is the only release that works with either zarr generation;
     # 0.13 requires zarr 3, and 0.11 requires zarr 2. omicverse itself touches
@@ -268,7 +268,7 @@ trajectory = [
 ]
 
 gsmap = [
-  "torch>=2.0.0,<3.0.0",
+  "torch>=2.0.0,<2.13",
   "torch-geometric>=2.3.0,<3.0.0",
   "kaleido>=0.2.0,<1.0.0",
 ]
@@ -312,7 +312,7 @@ tests = [
   # ov.protein test dependencies — the standalone proteomics backends
   # exercised by tests/test_protein.py.
   "pyimputelcmd>=0.1.1",
-  "pydeqms>=0.1.1",
+  "pydeqms>=0.2.0",
   "pyproda>=0.1.1",
   "pymsstats>=0.3.0",
   "pyolinkanalyze>=0.2.1",
@@ -322,7 +322,7 @@ tests = [
 ]
 
 mcp = [
-  "mcp>=1.0; python_version >= '3.10'",
+  "mcp>=1.0,<2.0; python_version >= '3.10'",
   # The MCP server advertises ov.pp.leiden as a tool, so installing the mcp
   # extra has to be enough to run it. leidenalg is deliberately not a core
   # dependency -- it carries a C extension and is not wheel-available
@@ -341,7 +341,7 @@ mcp = [
 # (OlinkAnalyze).
 protein = [
   "pyimputelcmd>=0.1.1",   # Bioconductor imputeLCMD — left-censored imputation
-  "pydeqms>=0.1.1",        # Bioconductor DEqMS — peptide-count moderated t
+  "pydeqms>=0.2.0",        # Bioconductor DEqMS — peptide-count moderated t
   "pyproda>=0.1.1",        # Bioconductor proDA — MNAR probabilistic DE
   "pymsstats>=0.3.0",      # Bioconductor MSstats — DDA/DIA pipeline
   "pyolinkanalyze>=0.2.1", # CRAN OlinkAnalyze — Olink NPX analysis
@@ -573,6 +573,7 @@ exclude = [
 
 [tool.setuptools.package-data]
 "omicverse.pl" = ["_data/*.csv"]
+"omicverse.tl" = ["*.R"]
 "omicverse.synbio" = ["external/*.fasta", "external/cfd/*.pkl"]
 # Vendored PDBFixer: residue templates + forcefield XML must ship in the wheel
 "omicverse.external.pdbfixer" = ["*.xml", "templates/*.pdb", "LICENSE"]

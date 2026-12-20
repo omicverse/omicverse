@@ -839,7 +839,9 @@ def classify_cell_types(embedding_data: sc.AnnData,
     dummy_model.fit(species_1_embeddings_train, species_1_labels_train)
 
     # Train logistic regression classifier on species 1
-    logreg_model = LogisticRegression(C=C, random_state=0, n_jobs=-1, multi_class='multinomial')
+    # omicverse: sklearn 1.10 removed multi_class= and n_jobs= (n_jobs only mattered for ovr)
+    from omicverse._sklearn_compat import logistic_regression
+    logreg_model = logistic_regression(C=C, random_state=0, multi_class='multinomial')
     logreg_model.fit(species_1_embeddings_train, species_1_labels_train)
 
     # Test dummy classifier on species 1

@@ -86,6 +86,27 @@ def _lobpcg_for_large_spectral_init():
     "method",
     "neighbors_key",
 )
+def _find_ab_params(spread, min_dist):
+    """umap-learn's find_ab_params, without importing umap.umap_.
+
+    The upstream function is a ten-line curve fit, but reaching it executes
+    umap/umap_.py, whose module-level numba decorators compile for about 14 s.
+    This returns bit-identical (a, b) -- checked across spread 0.5-2.0 and
+    min_dist 0.0-0.8 -- so the default cpp path need not pay that.
+    """
+    from scipy.optimize import curve_fit
+
+    def curve(x, a, b):
+        return 1.0 / (1.0 + a * x ** (2 * b))
+
+    xv = np.linspace(0, spread * 3, 300)
+    yv = np.zeros(xv.shape)
+    yv[xv < min_dist] = 1.0
+    yv[xv >= min_dist] = np.exp(-(xv[xv >= min_dist] - min_dist) / spread)
+    params, _ = curve_fit(curve, xv, yv)
+    return params[0], params[1]
+
+
 def umap(  # noqa: PLR0913, PLR0915
     adata: AnnData,
     *,
@@ -157,12 +178,11 @@ def umap(  # noqa: PLR0913, PLR0915
     if "params" not in neighbors or neighbors["params"]["method"] != "umap":
         print(f"   {EMOJI['warning']} {Colors.WARNING}Connectivities matrix was not computed with UMAP method{Colors.ENDC}")
 
-    with warnings.catch_warnings():
-        # umap 0.5.0
-        warnings.filterwarnings("ignore", message=r"Tensorflow not installed")
-        import umap
-
-    from umap.umap_ import find_ab_params, simplicial_set_embedding
+    # umap-learn is NOT imported here. Importing umap.umap_ runs 331 numba
+    # decorators at module level -- 14.4 s on a 2,702-cell slice -- and the
+    # default cpp backend below never calls its simplicial_set_embedding. Only
+    # the fallback branch imports it, and find_ab_params is a ten-line curve fit
+    # reproduced in _find_ab_params (verified bit-for-bit against umap-learn).
 
     print(f"   {Colors.GREEN}{EMOJI['start']} Computing UMAP parameters...{Colors.ENDC}")
     
@@ -170,7 +190,7 @@ def umap(  # noqa: PLR0913, PLR0915
     random_state_processed = check_random_state(random_state)
     
     if a is None or b is None:
-        a, b = find_ab_params(spread, min_dist)
+        a, b = _find_ab_params(spread, min_dist)
     adata.uns[key_uns] = dict(params=dict(a=a, b=b))
     if isinstance(init_pos, str) and init_pos in adata.obsm:
         init_coords = adata.obsm[init_pos]
@@ -213,7 +233,8 @@ def umap(  # noqa: PLR0913, PLR0915
             )
         else:
             with _lobpcg_for_large_spectral_init():
-                X_umap, _ = simplicial_set_embedding(
+                from umap.umap_ import simplicial_set_embedding
+            X_umap, _ = simplicial_set_embedding(
                     data=X,
                     graph=neighbors["connectivities"].tocoo(),
                     n_components=n_components,

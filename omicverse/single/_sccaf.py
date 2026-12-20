@@ -67,7 +67,8 @@ from sklearn.mixture import BayesianGaussianMixture
 from sklearn import metrics
 from sklearn.metrics.pairwise import euclidean_distances, pairwise_distances
 from sklearn.model_selection import cross_val_score, cross_val_predict, cross_validate, train_test_split
-from sklearn.linear_model import LogisticRegression, SGDClassifier
+from sklearn.linear_model import SGDClassifier
+from .._sklearn_compat import logistic_regression
 from sklearn.naive_bayes import GaussianNB
 from sklearn.gaussian_process import GaussianProcessClassifier
 from sklearn.tree import DecisionTreeClassifier
@@ -364,7 +365,8 @@ def self_projection(X,
                              stratify=cell_types, test_size=fraction)  # fraction means test size
     # set the classifier
     if classifier == 'LR':
-        clf = LogisticRegression(random_state=1, penalty=penalty, C=sparsity, multi_class="ovr", solver=solver)
+        clf = logistic_regression(penalty=penalty, C=sparsity, multi_class="ovr",
+                                  solver=solver, random_state=1)
     elif classifier == 'RF':
         clf = RandomForestClassifier(random_state=1, n_jobs=n_jobs)
     elif classifier == 'GNB':
