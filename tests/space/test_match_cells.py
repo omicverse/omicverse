@@ -225,7 +225,9 @@ def test_adaptive_gate_recovers_pairs_cut_by_a_binding_cap():
                               return_info=True)
     p0, r0 = _prf(off, truth)
     p1, r1 = _prf(on, truth)
-    assert r1 >= r0 + 0.03, (r0, r1)
+    # with the gate off, the candidate rounds still re-assign within the cap, so
+    # the margin is smaller than against the bare cap
+    assert r1 >= r0 + 0.01 and r1 >= 0.93, (r0, r1)
     assert p1 >= p0 - 0.01, (p0, p1)
     rep = info_on["report"]
     (b,) = rep["binding"]
@@ -367,3 +369,72 @@ def test_global_pose_reuse_is_identical():
     m2 = register_images(fixed, moving, global_pose=pose, **kw)
     q = np.random.default_rng(0).uniform(20, 320, (300, 2))
     assert np.array_equal(m1(q), m2(q))
+
+
+# --- candidates: registered footprint with a tolerance band, re-assignment rounds --
+def test_candidate_rounds_recover_pairs_without_losing_precision(monkeypatch):
+    """Re-assigning the overlap's candidates on the re-fitted local warp adds
+    pairs the first assignment missed and replaces wrong ones."""
+    import omicverse.space._cellmatch as CM
+
+    fixed, moving, f_ids, m_ids, truth = _scene(3, noise=2.5)
+    monkeypatch.setattr(CM, "_CAND_ROUNDS", 0)
+    off = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids)
+    monkeypatch.undo()
+    on, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    p0, r0 = _prf(off, truth)
+    p1, r1 = _prf(on, truth)
+    assert r1 >= r0 + 0.04, (r0, r1)
+    assert p1 >= p0, (p0, p1)
+    assert on.moving_id.is_unique and on.fixed_id.is_unique
+    assert (on.distance <= info["max_distance"] + 1e-9).all()
+    c = info["report"]["candidates"]
+    assert c["rounds"] >= 1 and len(c["added_per_round"]) == c["rounds"]
+    assert len(c["replaced_per_round"]) == c["rounds"]
+    assert c["n_moving"] >= info["report"]["n_moving_in_overlap"]
+
+
+def test_candidate_report_on_clean_data():
+    fixed, moving, f_ids, m_ids, _ = _scene(0)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    rep = info["report"]
+    assert set(rep["candidates"]) >= {"n_fixed", "n_moving", "rounds", "added_per_round",
+                                      "replaced_per_round", "n_added"}
+    assert rep["unmatched_within_gate_flag"] is False
+    assert rep["n_unmatched_within_gate"] <= 3
+
+
+def test_footprint_band_keeps_cells_just_outside_the_hull():
+    """With image bounds, a cell just outside the other side's cell hull but
+    inside the warped image is a candidate; the overlap count stays tight."""
+    from omicverse.space._cellmatch import _overlap
+
+    g = np.arange(10.0, 100.0, 20.0)
+    fixed = np.array([(x, y) for x in g for y in g])          # cells in [10, 90]^2
+    spacing = 20.0
+    moving = np.array([[50.0, 50.0], [90.0 + 0.8 * spacing, 50.0], [300.0, 50.0]])
+    kw = dict(fixed_shape=(100, 200), moving_shape=(400, 400),
+              fixed_in_moving=fixed, sigma=2.0, gate=10.0)
+    _, in_m = _overlap(fixed, moving, spacing, **kw)
+    assert in_m.tolist() == [True, True, False]
+    _, in_m_count = _overlap(fixed, moving, spacing, count=True, **kw)
+    assert in_m_count.tolist() == [True, False, False]
+    # without images the hull band is narrower (half a spacing or 3 sigma)
+    _, in_m_pts = _overlap(fixed, moving, spacing, sigma=2.0, gate=10.0)
+    assert in_m_pts.tolist() == [True, False, False]
+
+
+def test_flag_unmatched_within_gate():
+    """Many unmatched cells with a free counterpart inside the gate are flagged."""
+    from omicverse.space._cellmatch import _qc_report
+
+    rng = np.random.default_rng(0)
+    fixed = _cells(120, 300, 15.0, rng)
+    warped = fixed + rng.normal(0, 1.0, fixed.shape)
+    mi = fj = np.arange(60)                                  # half left unmatched
+    rep = _qc_report(fixed, warped, mi, fj, 8.0, 20.0,
+                     candidates={"n_fixed": 120, "n_moving": 120, "rounds": 0,
+                                 "added_per_round": [], "replaced_per_round": [],
+                                 "n_added": 0, "n_unmatched_within_gate": 60})
+    assert rep["unmatched_within_gate_flag"] is True
+    assert any("within the gate" in w for w in rep["warnings"])
