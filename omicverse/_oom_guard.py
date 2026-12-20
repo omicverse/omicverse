@@ -139,7 +139,7 @@ def _file_density(path, key):
         return None
 
 
-def _array_nbytes(arr, density):
+def _array_nbytes(arr, path, key):
     from scipy.sparse import issparse
     if arr is None:
         return 0
@@ -161,13 +161,15 @@ def _array_nbytes(arr, density):
         return dense
     parent = getattr(arr, "_parent", None)
     if parent is not None:  # lazy normalize/log1p keeps sparsity of its parent
-        return _array_nbytes(parent, density)
+        return _array_nbytes(parent, path, key)
     elem = getattr(arr, "_elem", None)
     if elem is not None and elem is not arr:
         if issparse(elem) or isinstance(elem, np.ndarray):
-            return _array_nbytes(elem, density)
+            return _array_nbytes(elem, path, key)
         if type(elem).__name__ == "_H5BackedMatrix":
             return dense
+    # Follow lazy transforms/subsets to the matrix selected by the disk reader.
+    density = _file_density(path, getattr(arr, "_ov_h5ad_key", key))
     if density is not None:
         return int(density * n * (itemsize + 4) + (shape[0] + 1) * 8)
     return dense
@@ -176,17 +178,17 @@ def _array_nbytes(arr, density):
 def estimate_nbytes(adata) -> int:
     """Estimated in-memory size of ``adata.X`` + layers + raw after ``to_adata()``."""
     path = getattr(adata, "_origin_file", None)
-    total = _array_nbytes(adata.X, _file_density(path, "X"))
+    total = _array_nbytes(adata.X, path, "X")
     try:
         for k in list(adata.layers.keys()):
-            total += _array_nbytes(adata.layers[k], _file_density(path, f"layers/{k}"))
+            total += _array_nbytes(adata.layers[k], path, f"layers/{k}")
     except Exception:
         pass
     raw = getattr(adata, "_raw", None)
     if raw is not None:
         try:
             rx = getattr(raw, "X", None)
-            total += _array_nbytes(rx, _file_density(path, "raw/X"))
+            total += _array_nbytes(rx, path, "raw/X")
         except Exception:
             pass
     return total
