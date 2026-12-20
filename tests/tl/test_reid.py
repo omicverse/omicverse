@@ -280,7 +280,7 @@ def test_pipeline_end_to_end_with_dummy_backbone(tmp_path, monkeypatch):
 
 
 def test_screen_fusion_needs_min_gain():
-    from omicverse.tl._reid import _screen_fusion, reid_pair_auc
+    from omicverse.tl._reid import reid_screen_backbones as _screen_fusion, reid_pair_auc
     rng = np.random.default_rng(0)
     lab = np.repeat(np.arange(40), 4).astype(str)
     centre = rng.normal(size=(40, 32))[np.repeat(np.arange(40), 4)]
