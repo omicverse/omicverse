@@ -605,12 +605,25 @@ def _best_term(name: str, terms: Sequence[str]) -> Optional[str]:
     return scored[0][2] if scored and (scored[0][0] > 0 or scored[0][1] > 0.6) else None
 
 
-def _pick(terms: Sequence[str], *patterns: str) -> Optional[str]:
+def _pick(terms: Sequence[str], *patterns: str, exclude: Sequence[str] = ()) -> Optional[str]:
+    """First term containing a pattern (patterns in priority order); terms
+    containing any ``exclude`` substring are never returned."""
     for pat in patterns:
         for t in terms:
-            if pat in t.lower():
+            tl = t.lower()
+            if pat in tl and not any(x in tl for x in exclude):
                 return t
     return None
+
+
+def _slip_term(finding_types: Sequence[str], direction: Optional[str]) -> Optional[str]:
+    """Finding-type term for a measured slip; a generic fallback ("listhesis",
+    "slip", ...) never names the opposite direction."""
+    if direction == "retro":
+        return _pick(finding_types, "retrolisthesis", "listhesis", "slip", "malalign", "subluxation",
+                     exclude=("antero", "spondylolisthesis"))
+    return _pick(finding_types, "anterolisthesis", "spondylolisthesis", "listhesis", "slip", "malalign",
+                 "subluxation", exclude=("retro",))
 
 
 def _draft_from_reads(study: DicomStudy, ledger: Union[str, Sequence[Dict]], vocabulary: Dict, *,
@@ -907,10 +920,7 @@ def draft_principal(study: DicomStudy, ledger: Union[str, Sequence[Dict]], vocab
         return legacy
     _, m, sup_ = max(cands, key=lambda t: t[0])
     mm_ = m["measurement"]
-    if mm_.get("direction") == "retro":
-        ftype = _pick(vf, "retrolisthesis", "listhesis", "slip", "malalign", "subluxation")
-    else:
-        ftype = _pick(vf, "anterolisthesis", "spondylolisthesis", "listhesis", "slip", "malalign", "subluxation")
+    ftype = _slip_term(vf, mm_.get("direction"))
     if ftype is None:
         if legacy.get("found"):
             legacy = dict(legacy, basis=dict(legacy["basis"], alignment=dict(

@@ -138,3 +138,35 @@ def test_ledger_measurement_normal_alignment_does_not_promote(tmp_path):
     assert all(e["normal"] and e["severity"] == 0 for e in new)
     assert rad.ledger_hotspots(led).empty
     assert rad.draft_principal(st, led, VOC) == {"found": False}
+
+
+def test_duplicate_suppression_keeps_more_than_200_distinct_bodies():
+    # the old suppression stopped building pixel sets after 200 kept boxes and then
+    # crashed (len(None)); distinct bodies must all survive, duplicates must not
+    from omicverse.radiology._spine import _suppress_duplicates
+    bodies = []
+    for i in range(260):
+        idx = np.arange(i * 100, i * 100 + 100)
+        bodies.append({"idx": idx, "centroid": np.array([0.0, 0.0]), "area": 100.0,
+                       "score": 1.0 - i * 1e-4})
+        if i % 50 == 0:            # the same body from another window, lower score
+            bodies.append({"idx": idx[5:], "centroid": np.array([0.0, 0.0]), "area": 95.0,
+                           "score": 0.5})
+    kept = _suppress_duplicates(bodies)
+    assert len(kept) == 260
+    assert all(b["score"] > 0.9 for b in kept)
+
+
+def test_slip_term_never_names_the_opposite_direction():
+    from omicverse.radiology._survey import _slip_term
+    only_retro = ["retrolisthesis", "disc_herniation"]
+    assert _slip_term(only_retro, "antero") is None
+    assert _slip_term(only_retro, "retro") == "retrolisthesis"
+    only_antero = ["anterolisthesis", "disc_herniation"]
+    assert _slip_term(only_antero, "retro") is None
+    assert _slip_term(only_antero, "antero") == "anterolisthesis"
+    both = ["retrolisthesis", "spondylolisthesis", "disc_herniation"]
+    assert _slip_term(both, "antero") == "spondylolisthesis"
+    assert _slip_term(both, "retro") == "retrolisthesis"
+    generic = ["listhesis", "disc_herniation"]
+    assert _slip_term(generic, "antero") == _slip_term(generic, "retro") == "listhesis"

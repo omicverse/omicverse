@@ -201,23 +201,29 @@ def _candidates(n: np.ndarray, body: np.ndarray, ps2: np.ndarray, axis: np.ndarr
                         and pr["extent"] >= min_extent and pr["solidity"] >= min_solidity and area[j] <= amax):
                     pr["score"] = pr["extent"] * pr["solidity"]
                     bodies.append(pr)
-    # non-maximum suppression (same body found in several windows)
-    bodies.sort(key=lambda r: -r["score"])
+    return _suppress_duplicates(bodies), large
+
+
+def _suppress_duplicates(bodies: List[Dict], overlap: float = 0.3) -> List[Dict]:
+    """Non-maximum suppression: the same body found in several intensity
+    windows is kept once (highest ``score``); a candidate is dropped when more
+    than ``overlap`` of the smaller pixel set is shared with a kept one."""
+    bodies = sorted(bodies, key=lambda r: -r["score"])
     kept: List[Dict] = []
     for b in bodies:
-        sb = set(b["idx"].tolist()) if len(kept) < 200 else None
+        sb = set(b["idx"].tolist())
         ok = True
         for k_ in kept:
             if np.linalg.norm(b["centroid"] - k_["centroid"]) > 0.75 * (np.sqrt(b["area"]) + np.sqrt(k_["area"])):
                 continue
             inter = len(sb & k_["_set"])
-            if inter / min(len(sb), len(k_["_set"])) > 0.3:
+            if inter / min(len(sb), len(k_["_set"])) > overlap:
                 ok = False
                 break
         if ok:
             b["_set"] = sb
             kept.append(b)
-    return kept, large
+    return kept
 
 
 def _chain(c: List[Dict], sup: np.ndarray, max_turn_deg: float, spacing: Tuple[float, float]) -> List[int]:

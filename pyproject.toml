@@ -309,6 +309,9 @@ tests = [
   "scikit-bio>=0.6",
   "ete3",
   "pydeseq2>=0.4.1",
+  # ov.radiology tests read synthetic DICOM series (importorskip otherwise
+  # skips tests/radiology silently).
+  "pydicom>=2.4",
   # ov.protein test dependencies — the standalone proteomics backends
   # exercised by tests/test_protein.py.
   "pyimputelcmd>=0.1.1",
