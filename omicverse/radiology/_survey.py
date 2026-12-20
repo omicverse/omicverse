@@ -839,7 +839,7 @@ def draft_principal(study: DicomStudy, ledger: Union[str, Sequence[Dict]], vocab
                     radius_mm: float = 15.0, alignment: str = "measured", min_grade: int = 1) -> Dict:
     """Rule-based draft of the principal finding.
 
-    ``vocabulary`` is the task's own controlled vocabulary (keys ``structure``,
+    ``vocabulary`` is the caller's controlled vocabulary (keys ``structure``,
     ``finding_type``, ``acuity``); terms are matched by name, nothing is
     hard-coded. Rules on the reads at the :func:`ledger_principal` location:
 
@@ -874,8 +874,30 @@ def draft_principal(study: DicomStudy, ledger: Union[str, Sequence[Dict]], vocab
     ``"off"`` ignores measurements. The reads-only draft is kept in
     ``basis['reads_only_draft']``. Ledgers without measurements give exactly
     the reads-only draft.
-    Returns the draft plus the counts behind every decision.
+    Returns the draft plus the counts behind every decision.  The draft
+    (structure -> finding type, acuity) is recorded as a validated output, so
+    ``ov.utils.check_deliverable(report)`` flags a report that grades that
+    structure differently or leaves it out, unless a departure with
+    independent image evidence is declared.
     """
+    d = _draft_principal_rules(study, ledger, vocabulary, radius_mm=radius_mm, alignment=alignment,
+                               min_grade=min_grade)
+    if d.get("found"):
+        try:   # the draft is a validated output: check_deliverable compares the report with it
+            from ..utils._provenance import record_output
+            record_output("omicverse.radiology._survey.draft_principal",
+                          pd.DataFrame([{"structure": d.get("structure"), "finding_type": d.get("finding_type"),
+                                         "acuity": d.get("acuity")}]),
+                          ["structure"], ["finding_type", "acuity"])
+        except Exception as e:   # provenance must never break the analysis
+            import warnings
+            warnings.warn(f"draft_principal: draft not recorded for check_deliverable ({e})", stacklevel=2)
+    return d
+
+
+def _draft_principal_rules(study, ledger, vocabulary, *, radius_mm=15.0, alignment="measured",
+                           min_grade=1) -> Dict:
+    """The rules of :func:`draft_principal` (without recording)."""
     rows = json.load(open(ledger)) if isinstance(ledger, str) else list(ledger)
     reads = [r for r in rows if r.get("kind") != "alignment"]
     measured = [r for r in rows if r.get("kind") == "alignment"]

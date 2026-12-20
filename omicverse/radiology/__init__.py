@@ -27,6 +27,11 @@ WHAT LIVES HERE
                      Meyerding grade, disc height, landmarks and QC;
                      ``ledger_add_measurement`` puts it in the read ledger, where
                      ``draft_principal`` can promote a measured slip.
+    report           ``assemble_finding``: one structured finding from the draft and
+                     the measurement, distances recomputed from the written
+                     coordinates, citations checked, recorded for
+                     ``ov.utils.check_deliverable``; neutral output keys
+                     (``FINDING_FIELDS``) renamable to the caller's schema.
 
     survey           ``structure_survey``: deterministic, bounded reading sheets +
                      manifest (regional survey per plane; per-structure
@@ -47,6 +52,7 @@ from ._dicom import (DicomSeries, DicomStudy, landmark_measurement, plane_of,
 from ._profile import abnormal_segments, measure_band_gap, path_profile, profile_slices
 from ._defect import band_flatfield, measure_band_defect
 from ._spine import DEFAULT_LEVEL_NAMES, measure_spine_alignment
+from ._report import FINDING_FIELDS, assemble_finding
 from ._render import montage, region_sheets, render_slices
 from ._survey import (DEFAULT_SEVERITY_TERMS, ledger_add_measurement, ledger_add_read, ledger_concordance, ledger_hotspots,
                       ledger_principal, draft_principal,
@@ -56,7 +62,7 @@ __all__ = [
     "DicomSeries", "DicomStudy", "read_dicom_study", "plane_of", "sequence_weighting",
     "landmark_measurement", "render_slices", "montage", "path_profile", "abnormal_segments", "profile_slices", "measure_band_gap",
     "band_flatfield", "measure_band_defect", "measure_spine_alignment", "DEFAULT_LEVEL_NAMES",
-    "ledger_add_measurement",
+    "ledger_add_measurement", "assemble_finding", "FINDING_FIELDS",
     "region_sheets", "structure_survey", "sheet_cell_to_patient", "ledger_concordance",
     "ledger_add_read", "ledger_hotspots", "ledger_principal", "draft_principal", "DEFAULT_SEVERITY_TERMS",
 ]
