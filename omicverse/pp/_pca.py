@@ -659,7 +659,7 @@ def pca(  # noqa: PLR0912, PLR0913, PLR0915
     *,
     layer: str | None = None,
     zero_center: bool | None = True,
-    svd_solver: SvdSolver | None = 'covariance_eigh',
+    svd_solver: SvdSolver | None = 'auto',
     random_state: _LegacyRandom = 0,
     return_info: bool = False,
     mask_var: NDArray[np.bool_] | str | None | Empty = _empty,
@@ -1291,6 +1291,32 @@ def pca(  # noqa: PLR0912, PLR0913, PLR0915
                         svd_solver, PCA, sparse=isinstance(X, CSBase)
                     )
                     from .._backend import resolve_backend
+                    # Resolve 'auto' here, where X is the matrix that will
+                    # actually be decomposed. Using the AnnData's own shape is
+                    # wrong whenever mask_var / HVG selects a subset: a
+                    # 1500 x 400 object whose PCA runs on 100 genes looks like
+                    # n < 10p from outside and n >= 10p from in here.
+                    #
+                    # covariance_eigh forms a p x p covariance and
+                    # eigendecomposes it: O(p^3), independent of n, so it wins
+                    # only when n is large relative to p. Measured (k=50,
+                    # 4 threads, seconds):
+                    #
+                    #      n       p   covariance_eigh   arpack
+                    #   2312    2000       1.68           0.34    arpack 4.9x
+                    #  20000    2000       2.22           2.85    cov_eigh 1.3x
+                    # 100000    2000       5.13          14.07    cov_eigh 2.8x
+                    #   2000    5000      21.77           0.75    arpack 29x
+                    #
+                    # The crossover is at n ~ 10p, which is sklearn's rule too.
+                    # Small problems keep covariance_eigh: it is exact and cheap
+                    # there, and switching solvers would break the bit-for-bit
+                    # agreement between the dense and implicit-centering paths.
+                    if svd_solver == "auto":
+                        _n, _p = int(X.shape[0]), int(X.shape[1])
+                        svd_solver = ("covariance_eigh"
+                                      if (_n >= 10 * _p or max(_n, _p) <= 500)
+                                      else "arpack")
                     if (resolve_backend(backend) == "cpp" and svd_solver == "covariance_eigh"
                             and not isinstance(X, CSBase)):
                         # Same covariance_eigh steps; the eigendecomposition on

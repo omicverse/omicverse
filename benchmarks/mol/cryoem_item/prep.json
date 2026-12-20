@@ -1,0 +1,32 @@
+{
+ "map": {
+  "shape": [
+   320,
+   320,
+   320
+  ],
+  "voxel_A": 0.8500000238418579,
+  "origin": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "resolution_A_FSC0143": 3.96,
+  "resolution_A_FSC05": 7.12,
+  "note": "measured from the two half maps here, not quoted from the entry"
+ },
+ "trim": {
+  "criterion": "pLDDT >= 70.0, longest run",
+  "kept": "114-409",
+  "n_residues": 293,
+  "dropped_n": 232,
+  "note": "decided from the prediction's own confidence; the map was not used"
+ },
+ "placement": {
+  "method": "superposition onto the deposited model (setup, not a result)",
+  "shared_CA": 269,
+  "ca_rmsd_to_deposited_A": 1.42,
+  "density_sigma": 7.8,
+  "consequence": "RMSD to the deposited model is NOT a free check; FSC vs half map 2 is"
+ }
+}

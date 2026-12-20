@@ -83,7 +83,12 @@ def reconstruct_lineage(movie, *, workdir: str = "lineage_work", labels=None,
 
     Returns
     -------
-    dict of DataFrames from :func:`lineage_tables` plus ``det`` and ``tracklets``.
+    dict of DataFrames from :func:`lineage_tables` plus ``det`` and ``tracklets``;
+    with ``track_method='flow'`` also ``report`` (QC of :func:`track_lineage`:
+    divisions against the count implied by growth, uncalled split events,
+    ``warnings``). ``flow_kwargs={'division_cue': 'both'}`` for cells that divide
+    without rounding up (the default ``'auto'`` switches when the growth check
+    finds too few divisions).
     """
     os.makedirs(workdir, exist_ok=True)
     if isinstance(movie, (str, os.PathLike)):
@@ -112,6 +117,8 @@ def reconstruct_lineage(movie, *, workdir: str = "lineage_work", labels=None,
         if verbose:
             print(f"[reconstruct_lineage] {len(res['cells'])} cells, "
                   f"{len(res['divisions'])} divisions, {len(res['founders'])} founders")
+            for w in res.get("report", {}).get("warnings", []):
+                print(f"[reconstruct_lineage] WARNING: {w}")
         return res
     det, tl = track_cells(labels, movie, method=track_method, model=track_model,
                           mode=track_mode, device="auto" if gpu in ("auto", True) else "cpu",

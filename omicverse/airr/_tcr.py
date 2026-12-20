@@ -1850,10 +1850,10 @@ def tcrdist_embedding(
     D_sym = (D + D.T) / 2.0
     method = method.lower()
     if method == "mds":
-        from sklearn.manifold import MDS
+        from .._sklearn_compat import make_mds
 
-        mds = MDS(
-            n_components=n_components, dissimilarity="precomputed",
+        mds = make_mds(
+            n_components=n_components,
             random_state=random_state, n_init=1, normalized_stress=False,
         )
         return mds.fit_transform(D_sym)

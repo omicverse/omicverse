@@ -43,6 +43,11 @@ Traj. analysis   ``rmsd``, ``rmsf``, ``radius_of_gyration``, ``hbonds``,
                  ``rmsd_matrix``, ``cluster``, ``pca``, ``load_trajectory``;
                  plots ``plot_rmsd`` / ``plot_rmsf`` / ``plot_rg`` /
                  ``plot_energy``
+State paths      ``state_path`` / ``geometry_checks`` — declarative geometric
+                 criteria across deposited structures or MD frames, with
+                 derived (never declared) ``evidence_kind`` / ``reconstruction``
+                 and per-check provenance; ``StatePath``; ``path_progress`` —
+                 criteria as a fraction of the start->end gap
 Free energy      ``mmgbsa`` (end-point MM-GBSA, GPU),
                  ``alchemical_free_energy`` (FEP/TI — not implemented)
 
@@ -114,6 +119,11 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
     "plot_rmsf":         (".md._analysis", "plot_rmsf"),
     "plot_rg":           (".md._analysis", "plot_rg"),
     "plot_energy":       (".md._analysis", "plot_energy"),
+    # State paths — geometric criteria across conformational states
+    "geometry_checks":   ("._statepath", "geometry_checks"),
+    "state_path":        ("._statepath", "state_path"),
+    "path_progress":     ("._statepath", "path_progress"),
+    "StatePath":         ("._statepath", "StatePath"),
     # Binding free energy
     "mmgbsa":            (".md._mmgbsa", "mmgbsa"),
     "MMGBSAResult":      (".md._mmgbsa", "MMGBSAResult"),
@@ -121,7 +131,7 @@ _LAZY_ATTRS: dict[str, tuple[str, str]] = {
 }
 
 _REGISTRY_SUBMODULES = ("._structure", "._view", "._pocket", "._drugs",
-                        "._dock", "._pharmacophore", ".md._system", ".md._run",
+                        "._dock", "._pharmacophore", "._statepath", ".md._system", ".md._run",
                         ".md._analysis", ".md._mmgbsa")
 
 
