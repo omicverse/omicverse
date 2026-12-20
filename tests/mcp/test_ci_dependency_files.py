@@ -89,3 +89,26 @@ class TestCIDependencyFiles:
             assert "--install" in content, (
                 f"Script {script_path.name} does not support --install flag"
             )
+
+    def test_mcp_extra_pins_sdk_to_v1(self):
+        """omicverse.mcp uses mcp 1.x APIs (fastmcp/auth); keep the extra on >=1.0,<2."""
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+
+        pyproject_path = _REPO_ROOT / "pyproject.toml"
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        extra = data["project"]["optional-dependencies"]["mcp"]
+        mcp_reqs = [
+            req for req in (Requirement(spec) for spec in extra)
+            if req.name.lower() == "mcp"
+        ]
+        assert mcp_reqs, "Expected an 'mcp' requirement in [project.optional-dependencies].mcp"
+        spec = mcp_reqs[0].specifier
+        assert Version("1.0") in spec, f"Expected mcp extra to allow 1.x, got: {mcp_reqs[0]}"
+        assert Version("0.9") not in spec, f"Expected mcp extra to require >=1.0, got: {mcp_reqs[0]}"
+        assert Version("2.0") not in spec, f"Expected mcp extra to cap below 2.0, got: {mcp_reqs[0]}"

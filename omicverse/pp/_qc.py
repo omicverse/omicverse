@@ -12,11 +12,10 @@ from typing import Union, Optional, Sequence, Tuple, List, Dict
 import pandas as pd 
 import anndata
 import numpy as np
-import matplotlib.pyplot as plt
+# matplotlib and seaborn were imported here but never used; the only mention
+# of PdfPages is inside a comment. seaborn alone costs 1.9 s to import, paid
+# by every first call to ov.pp.qc.
 from scipy import sparse 
-from matplotlib.backends.backend_pdf import PdfPages 
-from matplotlib import rcParams
-import seaborn as sns
 from scipy.sparse import issparse
 
 from .._settings import settings,print_gpu_usage_color,EMOJI,add_reference,Colors
@@ -50,6 +49,107 @@ def _oom_axis_stats(X, axis):
             else:
                 s += chunk.sum(axis=0); nnz += (chunk > 0).sum(axis=0)
     return s, nnz
+
+
+def _n_threads():
+    from .._backend import effective_cpu_count
+    return effective_cpu_count()
+
+
+def threaded_chunks(fn, n, min_chunk=1 << 22):
+    """Run ``fn(start, stop)`` over ``range(n)`` split into contiguous chunks
+    on a thread pool (numpy ufuncs release the GIL); returns the results."""
+    k = max(1, min(_n_threads(), n // min_chunk))
+    if k == 1:
+        return [fn(0, n)]
+    from concurrent.futures import ThreadPoolExecutor
+    b = np.linspace(0, n, k + 1, dtype=np.int64)
+    with ThreadPoolExecutor(k) as ex:
+        return list(ex.map(lambda i: fn(int(b[i]), int(b[i + 1])), range(k)))
+
+
+def _fast_cut(adata, backend):
+    """anndataoom-fast's threaded CSR subset applies: in-memory CSR ``X``
+    (not a view, not AnnDataOOM) and the cpp backend."""
+    from .._backend import resolve_backend
+    if resolve_backend(backend) != 'cpp' or adata.is_view or _is_oom(adata):
+        return None
+    if not (sparse.issparse(adata.X) and adata.X.format == 'csr'):
+        return None
+    try:
+        from anndataoom_fast.memory import subset_csr
+    except ImportError:
+        return None
+    return subset_csr
+
+
+def _detach_csr(adata):
+    """Take ``X`` and the CSR layers out of ``adata`` (returned as a dict)."""
+    parts = {None: adata.X}
+    for k in list(adata.layers.keys()):
+        v = adata.layers[k]
+        if sparse.issparse(v) and v.format == 'csr':
+            parts[k] = v
+            del adata.layers[k]
+    adata.X = None
+    return parts
+
+
+def _attach_csr(adata, parts):
+    for k, v in parts.items():
+        if k is None:
+            adata.X = v
+        else:
+            adata.layers[k] = v
+
+
+def subset_inplace(adata, obs=None, var=None, backend=None):
+    """``adata._inplace_subset_obs/var`` that cuts an in-memory CSR ``X`` and
+    its CSR layers on all threads (anndata copies them single-threaded, and
+    twice).  No-op for all-true masks."""
+    obs = None if obs is None else np.asarray(obs)
+    var = None if var is None else np.asarray(var)
+    if obs is not None and obs.dtype == bool and obs.all():
+        obs = None
+    if var is not None and var.dtype == bool and var.all():
+        var = None
+    if obs is None and var is None:
+        return
+    cut = _fast_cut(adata, backend)
+    if cut is None:
+        if obs is not None:
+            adata._inplace_subset_obs(obs)
+        if var is not None:
+            adata._inplace_subset_var(var)
+        return
+    parts = _detach_csr(adata)
+    try:
+        if obs is not None:
+            adata._inplace_subset_obs(obs)
+        if var is not None:
+            adata._inplace_subset_var(var)
+    except BaseException:
+        _attach_csr(adata, parts)
+        raise
+    _attach_csr(adata, {k: cut(v, obs, var) for k, v in parts.items()})
+
+
+def subset_copy(adata, obs=None, var=None, backend=None):
+    """``adata[obs, var].copy()`` with in-memory CSR matrices cut on all
+    threads; ``adata`` itself is left unchanged."""
+    cut = _fast_cut(adata, backend)
+    if cut is None:
+        sel = (slice(None) if obs is None else obs, slice(None) if var is None else var)
+        return adata[sel].copy()
+    parts = _detach_csr(adata)
+    try:
+        sel = (slice(None) if obs is None else np.asarray(obs),
+               slice(None) if var is None else np.asarray(var))
+        new = adata[sel].copy()
+    finally:
+        _attach_csr(adata, parts)
+    _attach_csr(new, {k: cut(v, obs, var) for k, v in parts.items()})
+    return new
 
 
 def _filter_cells_impl(
@@ -89,7 +189,7 @@ def _filter_cells_impl(
         cell_subset &= n_genes <= max_genes
 
     if inplace:
-        adata._inplace_subset_obs(cell_subset)
+        subset_inplace(adata, obs=cell_subset, backend=backend)
         return None
     else:
         return cell_subset, n_counts
@@ -131,7 +231,7 @@ def _filter_genes_impl(
         gene_subset &= n_cells <= max_cells
 
     if inplace:
-        adata._inplace_subset_var(gene_subset)
+        subset_inplace(adata, var=gene_subset, backend=backend)
         return None
     else:
         return gene_subset, n_counts
@@ -581,7 +681,7 @@ def _mt_mask(var_names, mt_startswith):
     category="preprocessing",
     description=(
         "Compute per-cell QC metrics WITHOUT filtering: flags mt/ribo/hb "
-        "genes, runs scanpy calculate_qc_metrics, and adds omicverse aliases "
+        "genes, runs ov.pp.calculate_qc_metrics, and adds omicverse aliases "
         "nUMIs / detected_genes / mito_perc. Inspect with ov.pl.qc, then "
         "filter with ov.pp.qc(tresh=...)."
     ),
@@ -607,8 +707,8 @@ def qc_metrics(
 ):
     r"""Compute per-cell QC metrics without filtering.
 
-    Flags mitochondrial / ribosomal / haemoglobin genes, runs scanpy's
-    ``calculate_qc_metrics`` (``total_counts``, ``n_genes_by_counts``,
+    Flags mitochondrial / ribosomal / haemoglobin genes, runs
+    :func:`omicverse.pp.calculate_qc_metrics` (``total_counts``, ``n_genes_by_counts``,
     ``pct_counts_{mt,ribo,hb}``), and adds the omicverse aliases ``nUMIs``,
     ``detected_genes`` and ``mito_perc`` so both naming conventions are
     available. Nothing is removed — this is the "look before you cut" step:
@@ -630,7 +730,7 @@ def qc_metrics(
     AnnData
         ``adata`` with QC metrics added to ``obs``/``var`` (in place).
     """
-    import scanpy as sc
+    from ._qc_metrics import calculate_qc_metrics
 
     var_names = adata.var_names
     if mt_startswith == "auto" and mt_genes is None:
@@ -648,7 +748,7 @@ def qc_metrics(
     else:
         adata.var["hb"] = var_names.str.contains(hb_startswith)
 
-    sc.pp.calculate_qc_metrics(
+    calculate_qc_metrics(
         adata, qc_vars=["mt", "ribo", "hb"], inplace=True, log1p=False,
         percent_top=None,
     )
@@ -767,10 +867,10 @@ def qc(
         print(f"{Colors.HEADER}{Colors.BOLD}{EMOJI['cpu']} Using CPU mode for QC (out-of-memory)...{Colors.ENDC}")
         result = qc_cpu(adata, backend=_backend, **kwargs)
         note(backend=f"omicverse({settings.mode}) · cpu(oom) · mode={mode}")
-    elif settings.mode == 'gpu':
+    elif settings.mode == 'gpu' or _is_dask_X(adata):
         print(f"{Colors.HEADER}{Colors.BOLD}{EMOJI['gpu']} Using RAPIDS GPU to calculate QC...{Colors.ENDC}")
         result = qc_gpu(adata, **kwargs)
-        note(backend=f"omicverse({settings.mode}) · rapids · mode={mode}")
+        note(backend=f"omicverse({settings.mode}) · {'dask' if _is_dask_X(adata) else 'rapids'} · mode={mode}")
     elif settings.mode == 'cpu-gpu-mixed':
         print(f"{Colors.HEADER}{Colors.BOLD}{EMOJI['mixed']} Using CPU/GPU mixed mode for QC...{Colors.ENDC}")
         print_gpu_usage_color()
@@ -1427,10 +1527,14 @@ def qc_cpu(
         removed = QC_test.loc[lambda x : x == False]
         removed_cells.extend(list(removed.index.values))
         total_qc_failed = n1-np.sum(QC_test)
-        adata = adata[QC_test, :]
-    
-    
-    n2 = adata.shape[0]
+    # In-memory CSR with backend='cpp': the QC filter and the min_genes /
+    # min_cells filters below become one threaded cut (same result as the
+    # step-by-step subsets, which each copied the whole matrix).
+    _fused = (not is_oom) and _fast_cut(adata, backend) is not None
+    if not is_oom and not _fused:
+        adata = subset_copy(adata, obs=QC_test.values, backend=backend)
+
+    n2 = int(np.sum(QC_test)) if _fused else adata.shape[0]
     
     print(f"   {Colors.GREEN}✓ Combined QC filters: {Colors.BOLD}{total_qc_failed:,}{Colors.ENDC}{Colors.GREEN} cells removed ({total_qc_failed/n1*100:.1f}%){Colors.ENDC}")
 
@@ -1439,10 +1543,22 @@ def qc_cpu(
     print(f"   {Colors.CYAN}Parameters: min_genes={min_genes}, min_cells={min_cells}{Colors.ENDC}")
     print(f"   {Colors.CYAN}Ratios: max_genes_ratio={max_genes_ratio}, max_cells_ratio={max_cells_ratio}{Colors.ENDC}")
     
-    cells_before_final = adata.shape[0]
+    cells_before_final = n2
     genes_before_final = adata.shape[1]
 
-    if is_oom:
+    if _fused:
+        from .._backend import cpp_memory
+        _mem = cpp_memory()
+        _rows = np.asarray(QC_test.values, dtype=bool).copy()
+        if min_genes is not None:
+            _rows &= _mem.qc_metrics(adata.X)['n_positive'] >= min_genes
+        _genes = np.ones(adata.n_vars, dtype=bool)
+        if min_cells is not None:
+            _genes = _mem.positive_counts(adata.X, rows=_rows) >= min_cells
+        adata = subset_copy(adata, obs=_rows, var=_genes, backend=backend)
+        _filter_cells_impl(adata, max_genes=int(max_genes_ratio*adata.shape[1]), backend=backend)
+        _filter_genes_impl(adata, max_cells=int(max_cells_ratio*adata.shape[0]), backend=backend)
+    elif is_oom:
         # OOM path: use _inplace_subset and chunked column counts
         selected_cells = np.ones(adata.n_obs, dtype=bool)
         if min_genes:
@@ -1661,6 +1777,11 @@ def qc_cpu(
     return adata
 
 
+def _is_dask_X(adata) -> bool:
+    from ._dask import is_dask
+    return is_dask(getattr(adata, "X", None))
+
+
 def qc_gpu(adata, mode='seurat',
        min_cells=3, min_genes=200, nmads=5,
        max_cells_ratio=1,max_genes_ratio=1,
@@ -1673,8 +1794,18 @@ def qc_gpu(adata, mode='seurat',
     GPU-accelerated quality control using RAPIDS
 
     Doublet detection is performed after QC threshold filtering and final cell/gene filtering.
+    A Dask ``X`` (``ov.read(..., storage='disk')`` in GPU mode) is processed block by block.
     '''
-    import rapids_singlecell as rsc
+    dask_X = _is_dask_X(adata)
+    if dask_X:
+        from . import _dask
+        if doublets:
+            raise NotImplementedError(
+                "Doublet detection needs the whole matrix in memory; call "
+                "ov.pp.qc(..., doublets=False) on an AnnData read with storage='disk' in GPU mode.")
+        rsc = None
+    else:
+        import rapids_singlecell as rsc
     
     # Logging
     if tresh is None:
@@ -1692,8 +1823,9 @@ def qc_gpu(adata, mode='seurat',
         print(f"   {Colors.CYAN}Auto-detected mitochondrial prefix: {Colors.BOLD}'{mt_startswith}'{Colors.ENDC}")
     print(f"   {Colors.BLUE}Mitochondrial genes: {Colors.BOLD}{mt_startswith if mt_genes is None else 'custom list'}{Colors.ENDC}")
 
-    print(f"   {Colors.GREEN}{EMOJI['gpu']} Loading data to GPU...{Colors.ENDC}")
-    rsc.get.anndata_to_GPU(adata)
+    if not dask_X:
+        print(f"   {Colors.GREEN}{EMOJI['gpu']} Loading data to GPU...{Colors.ENDC}")
+        rsc.get.anndata_to_GPU(adata)
 
     # QC metrics
     print(f"\n{Colors.HEADER}{Colors.BOLD}📊 Step 1: Calculating QC Metrics{Colors.ENDC}")
@@ -1707,6 +1839,8 @@ def qc_gpu(adata, mode='seurat',
         if mt_startswith in _CE_MT_PREFIXES:
             # C. elegans: multiple prefixes, flag manually
             adata.var["mt"] = _mt_mask(adata.var_names, mt_startswith)
+        elif dask_X:
+            adata.var["mt"] = adata.var_names.str.startswith(mt_startswith)
         else:
             rsc.pp.flag_gene_family(adata, gene_family_name="mt", gene_family_prefix=mt_startswith)
         mt_genes_found = sum(adata.var["mt"])
@@ -1721,7 +1855,10 @@ def qc_gpu(adata, mode='seurat',
         # For tuple of prefixes, we need to flag each prefix separately
         adata.var["ribo"] = False
         for prefix in ribo_startswith:
-            rsc.pp.flag_gene_family(adata, gene_family_name="ribo_temp", gene_family_prefix=prefix)
+            if dask_X:
+                adata.var["ribo_temp"] = adata.var_names.str.startswith(prefix)
+            else:
+                rsc.pp.flag_gene_family(adata, gene_family_name="ribo_temp", gene_family_prefix=prefix)
             adata.var["ribo"] = adata.var["ribo"] | adata.var["ribo_temp"]
         adata.var.drop(columns=["ribo_temp"], inplace=True, errors='ignore')
         ribo_genes_found = sum(adata.var["ribo"])
@@ -1743,7 +1880,10 @@ def qc_gpu(adata, mode='seurat',
     # Print gene detection table
     _print_gene_detection_table(mt_genes_found, ribo_genes_found, hb_genes_found, mt_genes, ribo_genes, hb_genes)
 
-    rsc.pp.calculate_qc_metrics(adata, qc_vars=["mt", "ribo", "hb"])
+    if dask_X:
+        _dask.calculate_qc_metrics(adata, qc_vars=["mt", "ribo", "hb"])
+    else:
+        rsc.pp.calculate_qc_metrics(adata, qc_vars=["mt", "ribo", "hb"])
     adata.obs['nUMIs'] = adata.obs['total_counts']
     adata.obs['mito_perc'] = adata.obs['pct_counts_mt']/100
     adata.obs['ribo_perc'] = adata.obs['pct_counts_ribo']/100
@@ -1811,7 +1951,7 @@ def qc_gpu(adata, mode='seurat',
     removed = QC_test.loc[~QC_test.values]
     removed_cells.extend(list(removed.index.values))
     total_qc_failed = n1-np.sum(QC_test)
-    adata = adata[QC_test, :]
+    adata = adata[QC_test.values].copy() if dask_X else adata[QC_test, :]
     n2 = adata.shape[0]
     
     print(f"   {Colors.GREEN}✓ Combined QC filters: {Colors.BOLD}{total_qc_failed:,}{Colors.ENDC}{Colors.GREEN} cells removed ({total_qc_failed/n1*100:.1f}%){Colors.ENDC}")
@@ -1830,11 +1970,21 @@ def qc_gpu(adata, mode='seurat',
     # UMIs exceed n_cells (S100A8, LYZ, FCGR3B, ...) was removed. rapids-singlecell
     # exposes min_genes/max_genes/min_cells/max_cells separately, matching the CPU
     # path's _filter_cells_impl / _filter_genes_impl.
-    from . import _rsc_compat as _rscc  # any rapids-singlecell release
-    _rscc.filter_cells(adata, min_genes=min_genes)
-    _rscc.filter_cells(adata, max_genes=int(max_genes_ratio*adata.shape[1]))
-    _rscc.filter_genes(adata, min_cells=min_cells)
-    _rscc.filter_genes(adata, max_cells=int(max_cells_ratio*adata.shape[0]))
+    if dask_X:
+        # Genes per cell are already known; one pass counts cells per gene.
+        n_genes = adata.obs['detected_genes'].values
+        keep = (n_genes >= min_genes) & (n_genes <= int(max_genes_ratio*adata.shape[1]))
+        adata.obs['n_genes'] = n_genes
+        if not keep.all():
+            adata = adata[keep].copy()
+        _dask.filter_genes(adata, min_cells=min_cells,
+                           max_cells=int(max_cells_ratio*adata.shape[0]))
+    else:
+        from . import _rsc_compat as _rscc  # any rapids-singlecell release
+        _rscc.filter_cells(adata, min_genes=min_genes)
+        _rscc.filter_cells(adata, max_genes=int(max_genes_ratio*adata.shape[1]))
+        _rscc.filter_genes(adata, min_cells=min_cells)
+        _rscc.filter_genes(adata, max_cells=int(max_cells_ratio*adata.shape[0]))
     
     cells_final_filtered = cells_before_final - adata.shape[0]
     genes_final_filtered = genes_before_final - adata.shape[1]

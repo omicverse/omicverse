@@ -27,6 +27,7 @@ Spatially variable genes:
 Spatial trajectory analysis:
     STT: Spatial transition tensor analysis
     CellMap: Cell mapping in spatial context
+    CMAP: Three-level cell mapping across positions (SVM domain -> spot -> coordinate)
     CellLoc: Cell localization analysis
     
 Spatial deconvolution:
@@ -38,10 +39,9 @@ Utility functions:
 
 Examples:
     >>> import omicverse as ov
-    >>> import scanpy as sc
     >>> 
     >>> # Load spatial data
-    >>> adata = sc.read_visium('path/to/visium/data')
+    >>> adata = ov.io.read_visium('path/to/visium/data')
     >>> 
     >>> # Identify spatial domains
     >>> ov.space.pySTAGATE(adata, n_domains=7, radius=50)
@@ -61,12 +61,14 @@ Examples:
 
 from .._optional import bind_optional_symbols
 
+from .._moscot import moscot_alignment, moscot_mapping
 from ._tangram import Tangram
 from ._spatrio import CellMap,CellLoc
+from ._cmap import CMAP
 from ._stt import STT
 from ._svg import svg,spatial_neighbors,spatial_autocorr,moranI
 from ._niche import molecular as _niche_molecular
-from . import geom, nb, niche, seg
+from . import geom, nb, niche, seg, track
 from ._neighborhood import (
     interaction_matrix,
     nhood_enrichment,
@@ -79,6 +81,7 @@ from ._neighborhood import (
     var_by_distance,
 )
 from ._cast import CAST
+from ._novae import novae
 from ._cellcharter import cellcharter
 from ._tools import *
 from ._commot import create_communication_anndata,update_classification_from_database
@@ -142,12 +145,22 @@ bind_optional_symbols(
     dependencies=("torch",),
 )
 
+bind_optional_symbols(
+    globals(),
+    "._resolvi",
+    ["resolvi"],
+    package=__name__,
+    feature="omicverse.space.resolvi",
+    dependencies=("torch",),
+)
+
 # H&E → spatial transcriptomics prediction.
 # Sub-package: ov.space.histo (lazy-loaded; see histo/__init__.py).
 from . import histo  # noqa: E402,F401
 
 __all__ = [
     'histo',
+    'track',
 
     # Cluster-level marker statistics / signature scoring
     'cluster_marker_profile',
@@ -191,7 +204,10 @@ __all__ = [
     
     # Spatial deconvolution
     'GASTON',
-    
+
+    # Spatial expression denoising
+    'resolvi',
+
     # Utility functions (imported from _tools)
     'create_communication_anndata',
     'run_commot',

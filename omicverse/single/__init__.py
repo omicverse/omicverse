@@ -94,6 +94,7 @@ from ._via import pyVIA, hematopoiesis
 scRNA_hematopoiesis = hematopoiesis
 from ._atac import atac_concat_get_index,atac_concat_inner,atac_concat_outer
 from ._batch import batch_correction
+from ._sysvi import sysvi
 from ._rpca import rpca_integrate
 from ._cross_species import (
     get_orthologs,
@@ -110,13 +111,17 @@ from ._metacell import (
     optimize_granularity,
     compare_metacell_backends,
 )
+from .._moscot import moscot_temporal
 from ._pseudobulk import pseudobulk
 from ._mdic3 import pyMDIC3
 from ._gptcelltype import gptcelltype,gpt4celltype,get_cluster_celltype
 from ._gptcelltype_local import gptcelltype_local
 from ._sccaf import SCCAF_assessment,plot_roc,SCCAF_optimize_all,color_long
 from ._multimap import TFIDF_LSI,Wrapper,Integration,Batch
+from ._perturbation import assign_guides, mixscape, perturbation_distance
 from ._cellvote import get_cluster_celltype,CellVote,cellvote_consensus_score
+from ._lemur import lemur
+from ._mrvi import mrvi
 from ._deg_ct import DCT,DEG
 from ._lazy_function import lazy
 from ._lazy_report import generate_scRNA_report
@@ -139,7 +144,9 @@ from ._scissor import Scissor
 # Single-cell metabolism — scMetabolism / Compass / scFEA + MEBOCOST.
 # Usage: met = ov.single.Metabolism(adata, method='scmetabolism'); met.run()
 from ._metabolism import Metabolism, MetaboliteCCC, differential_metabolism
+from ._drvi import drvi
 
+from ._decipher import decipher
 from ._stavia import StaVIA
 from ._lazy_step_by_step import (
     lazy_step_qc, lazy_step_preprocess, lazy_step_scale, lazy_step_pca,
@@ -328,6 +335,7 @@ __all__ = [
     'plot_weights',
     
     # Trajectory and pseudotime analysis
+    'decipher',
     'StaVIA',
     'pyVIA',
     'hematopoiesis',
@@ -353,6 +361,11 @@ __all__ = [
     'cellrank_fate',
     'state_names',
     'clean_lineages',
+    'assign_guides',
+    'mixscape',
+    'perturbation_distance',
+    'lemur',
+    'mrvi',
     'perturbation_effect',
     'cell_fate_perturbation',
     'velocity_effect',
@@ -418,6 +431,7 @@ __all__ = [
     # Batch correction and preprocessing
     'batch_correction',
     'rpca_integrate',
+    'sysvi',
 
     # Cross-species integration (ortholog / SAMap / SATURN via method=)
     'get_orthologs',
@@ -473,4 +487,5 @@ __all__ = [
     # Marker gene utilities
     'find_markers',
     'get_markers',
+    'drvi',
 ]
