@@ -277,3 +277,27 @@ def test_pipeline_end_to_end_with_dummy_backbone(tmp_path, monkeypatch):
                            cache_dir=str(tmp_path / "cache"), n_workers=2, log=None)
     assert len(res2["labels"]) == len(q)
     assert res2["report"]["mode"] in ("verified-pairs", "hdbscan")
+
+
+def test_screen_fusion_needs_min_gain():
+    from omicverse.tl._reid import reid_screen_backbones as _screen_fusion, reid_pair_auc
+    rng = np.random.default_rng(0)
+    lab = np.repeat(np.arange(40), 4).astype(str)
+    centre = rng.normal(size=(40, 32))[np.repeat(np.arange(40), 4)]
+
+    def unit(x):
+        return x / np.linalg.norm(x, axis=1, keepdims=True)
+
+    a = unit(centre + 1.2 * rng.normal(size=centre.shape))
+    near_copy = unit(a + 0.05 * rng.normal(size=a.shape))       # adds (almost) nothing
+    independent = unit(centre + 1.2 * rng.normal(size=centre.shape))  # independent view
+    emb = {"a": a, "copy": near_copy, "indep": independent}
+    used, rep = _screen_fusion(emb, lab, ["a", "copy"])
+    gain = rep["screen_auc_fused_a+copy"] - rep["screen_auc"]["a"]
+    assert gain < 0.01 and used == ["a"]
+    used0, _ = _screen_fusion(emb, lab, ["a", "copy"], min_fusion_gain=gain - 1e-9)
+    assert used0 == ["a", "copy"]
+    used2, rep2 = _screen_fusion(emb, lab, ["a", "indep"])
+    assert rep2["screen_auc_fused_a+indep"] - rep2["screen_auc"]["a"] >= 0.01
+    assert used2 == ["a", "indep"]
+    assert rep["screen_auc"]["a"] == round(reid_pair_auc(a @ a.T, lab), 4)
