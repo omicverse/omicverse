@@ -32,7 +32,30 @@ def _clear_modules(prefixes):
         sys.modules.pop(name, None)
 
 
+def _preimport_third_party():
+    """Import the third-party packages omicverse's import chain reaches.
+
+    Replacing ``builtins.__import__`` is a poor stand-in for "torch is not
+    installed". A library that guards its optional torch import with
+    ``find_spec`` -- anndata 0.11 does, which is the correct way -- does not go
+    through ``__import__`` for that check, so it still sees the installed
+    distribution, goes on to ``import torch``, and meets an ImportError it had
+    no reason to expect. In a genuinely torch-less install it takes its ``else``
+    branch and imports fine.
+
+    Their module-level code runs once, so importing them before the block is
+    installed keeps the block pointed at omicverse's own optional-dependency
+    guards, which is what these tests are about.
+
+    Without this the file passed only when something earlier in the same
+    process had already imported anndata: it passed in a full run and failed
+    when run on its own.
+    """
+    import anndata  # noqa: F401
+
+
 def _block_torch_imports(monkeypatch):
+    _preimport_third_party()
     original_import = builtins.__import__
 
     def fake_import(name, globals=None, locals=None, fromlist=(), level=0):
