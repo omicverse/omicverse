@@ -851,8 +851,10 @@ def score_cluster_signatures(
             cluster, the rule that decided and the markers with effect,
             positive fraction vs background, z and adjusted p, so the call
             can be audited instead of overridden.  Parents listed in
-            ``polar`` as a plain list (every cluster must take a child)
-            keep the forced polar split.  ``'split'``: the earlier
+            ``polar`` are not decided by the evidence rule: a plain list
+            (every cluster must take a child) keeps the forced polar split,
+            ``{parent: [poles]}`` keeps the pole-axis split of
+            ``split_rule``.  ``'split'``: the earlier
             behaviour — ``split_rule`` (contrast between the parent's
             clusters) decides.  ``split_rule='none'`` keeps parents in both.
             The rule follows the partial-rejection idea of hierarchical
@@ -1308,7 +1310,7 @@ def score_cluster_signatures(
             rules, evs = [], []
             while True:
                 pa = label[c]
-                if pa not in children or pa in seen or (pa in polar and polar[pa] is None):
+                if pa not in children or pa in seen or pa in polar:
                     break
                 seen.add(pa)
                 kids = _kids_of(pa)
@@ -1331,7 +1333,7 @@ def score_cluster_signatures(
     for _ in range(4):
         changed = False
         for pa, kids in children.items():
-            if granularity == "evidence" and not (pa in polar and polar[pa] is None):
+            if granularity == "evidence" and pa not in polar:
                 continue            # decided by the evidence rule above
             members = [c for c in label.index if label[c] == pa]
             kids = [k for k in kids if np.isfinite(ss[k]).any()]

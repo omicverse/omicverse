@@ -195,6 +195,27 @@ def test_pole_axis_split():
     assert "by poles" in r.at["b1", "reason"]
 
 
+def test_pole_axis_split_is_kept_under_evidence_granularity():
+    # a {parent: [poles]} entry is an explicit split axis: granularity='evidence'
+    # must not decide that parent (same labels as 'split', no evidence audit row)
+    p = cs.cluster_marker_profile(_panel(), "cluster")
+    sigs = dict(SIGS)
+    sigs["B_z"] = {"m2": 1.0, "m3": 0.6, "m4": 0.6}
+    par = {"B_x": "B", "B_y": "B", "B_z": "B"}
+    kw = dict(parents=par, polar={"B": ["B_x", "B_y"]})
+    ref = cs.score_cluster_signatures(p, sigs, granularity="split", **kw)
+    r = cs.score_cluster_signatures(p, sigs, granularity="evidence", **kw)
+    for c in ("b1", "b2"):
+        assert r.at[c, "label"] == ref.at[c, "label"]
+        assert r.at[c, "granularity"] == ""
+    assert r.at["b1", "label"] == "B_x" and r.at["b2", "label"] == "B_y"
+    assert "by poles" in r.at["b1", "reason"]
+    # the default stays the contrast split
+    d = cs.score_cluster_signatures(p, sigs, **kw)
+    assert d.attrs["granularity"] == "split"
+    assert list(d["label"]) == list(ref["label"])
+
+
 def test_review_flags_and_enforced_lineage():
     p = cs.cluster_marker_profile(_panel(), "cluster")
     d = {"A": ["m1"], "B": ["m2"], "B_x": ["m3"], "B_y": ["m4"]}
