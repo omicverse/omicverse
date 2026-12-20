@@ -13,6 +13,10 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    # A hung worker used to sit until the 360-minute default. The healthy run is
+    # around 20-30 minutes, so an hour is slack rather than a constraint, and a
+    # hang now reports in an hour instead of six.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:

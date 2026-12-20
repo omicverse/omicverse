@@ -37,7 +37,7 @@ def _three_blob_adata(n_per_blob: int = 100, n_genes: int = 50,
     return ad.AnnData(X=X, obs=obs, var=var)
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="module", autouse=True)
 def _llm_disabled():
     """Keep OMICVERSE_DISABLE_LLM out of the rest of the process.
 
@@ -45,6 +45,10 @@ def _llm_disabled():
     later test in the same worker saw ``ov.llm`` return None -- which is what
     ``ov.__getattr__`` does when the variable is set, for reasons unrelated to
     whatever those tests were checking.
+
+    autouse, because the variable has to cover every test in this file, not
+    only the ones that ask for the neighbour graph: these exercise code paths
+    that reach for a model when llm is enabled.
     """
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("OMICVERSE_DISABLE_LLM", "1")
@@ -52,7 +56,7 @@ def _llm_disabled():
 
 
 @pytest.fixture(scope="module")
-def adata_with_neighbors(_llm_disabled):
+def adata_with_neighbors():
     import scanpy as sc
     a = _three_blob_adata(n_per_blob=120, n_genes=60, seed=0)
     sc.pp.pca(a, n_comps=10)
