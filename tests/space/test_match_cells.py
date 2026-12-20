@@ -211,6 +211,13 @@ def test_images_at_fine_sampling_use_working_resolution():
     assert abs(rep["max_distance"] - info["max_distance"]) < 1e-6
     assert (pairs.distance <= info["max_distance"] + 1e-6).all()
     assert rep["timing"]["total"] <= dt + 1.0
+    # candidate rounds run on the image path too, on the registered footprint
+    c = rep["candidates"]
+    assert c["n_moving"] >= rep["n_moving_in_overlap"] >= rep["n_matched"]
+    assert c["rounds"] == len(c["added_per_round"]) == len(c["replaced_per_round"]) <= 4
+    assert rep["unmatched_within_gate_flag"] is False
+    assert "candidates" in rep["timing"] and rep["timing"]["candidates"] < 5.0
+    assert pairs.moving_id.is_unique and pairs.fixed_id.is_unique
 
 
 # --- binding distance cap: adaptive gate, structured flag, overlap -------------
