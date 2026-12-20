@@ -268,7 +268,7 @@ trajectory = [
 ]
 
 gsmap = [
-  "torch>=2.0.0,<2.16",
+  "torch>=2.0.0,<2.13",
   "torch-geometric>=2.3.0,<3.0.0",
   "kaleido>=0.2.0,<1.0.0",
 ]
