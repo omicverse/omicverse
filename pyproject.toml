@@ -294,6 +294,7 @@ jarvis = [
 tests = [
   "pytest>=7.0",
   "pytest-asyncio>=0.23",
+  "pytest-xdist>=3",
   "pymclustR>=0.2.1",
   "python-telegram-bot>=21.3",
   "discord.py>=2.5",
