@@ -56,6 +56,11 @@ def _preimport_third_party():
 
 def _block_torch_imports(monkeypatch):
     _preimport_third_party()
+    # These cases assert that ov.llm imports when torch does not. ov.__getattr__
+    # also returns None for llm when OMICVERSE_DISABLE_LLM is set, which is a
+    # different reason with the same symptom, so clear it rather than trusting
+    # that nothing earlier in this process left it behind.
+    monkeypatch.delenv("OMICVERSE_DISABLE_LLM", raising=False)
     original_import = builtins.__import__
 
     def fake_import(name, globals=None, locals=None, fromlist=(), level=0):

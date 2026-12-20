@@ -38,8 +38,21 @@ def _three_blob_adata(n_per_blob: int = 100, n_genes: int = 50,
 
 
 @pytest.fixture(scope="module")
-def adata_with_neighbors():
-    os.environ.setdefault("OMICVERSE_DISABLE_LLM", "1")
+def _llm_disabled():
+    """Keep OMICVERSE_DISABLE_LLM out of the rest of the process.
+
+    ``os.environ.setdefault`` never came back off, so once this file ran, every
+    later test in the same worker saw ``ov.llm`` return None -- which is what
+    ``ov.__getattr__`` does when the variable is set, for reasons unrelated to
+    whatever those tests were checking.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("OMICVERSE_DISABLE_LLM", "1")
+        yield
+
+
+@pytest.fixture(scope="module")
+def adata_with_neighbors(_llm_disabled):
     import scanpy as sc
     a = _three_blob_adata(n_per_blob=120, n_genes=60, seed=0)
     sc.pp.pca(a, n_comps=10)
