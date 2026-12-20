@@ -2161,11 +2161,11 @@ class RegistryMcpServer:
         try:
             from mcp.server import Server
             from mcp.types import Tool, TextContent
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP transport support. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
 
         server = Server("omicverse-registry")
 
@@ -2204,11 +2204,11 @@ class RegistryMcpServer:
         """Async entrypoint for stdio MCP transport."""
         try:
             from mcp.server.stdio import stdio_server
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for stdio transport. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
 
         server = self._build_sdk_server()
         self._apply_mcp_runtime_safeguards("stdio")
@@ -2254,11 +2254,11 @@ class RegistryMcpServer:
             from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
             from mcp.server.transport_security import TransportSecuritySettings
             from .local_oauth import LocalOAuthProvider, LOCAL_AUTH_SCOPES
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
-                "Streamable HTTP transport requires: mcp, uvicorn, and starlette. "
-                "Install them with: pip install mcp uvicorn starlette"
-            )
+                "Streamable HTTP transport requires: mcp (>=1.0,<2.0), uvicorn, and starlette. "
+                "Install them with: pip install 'mcp>=1.0,<2.0' uvicorn starlette"
+            ) from exc
 
         if not path.startswith("/"):
             path = "/" + path
@@ -2388,11 +2388,11 @@ def _validate_transport_dependencies(transport: str) -> None:
     if transport == "stdio":
         try:
             from mcp.server.stdio import stdio_server  # noqa: F401
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for stdio transport. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
         return
 
     if transport == "streamable-http":
@@ -2400,11 +2400,11 @@ def _validate_transport_dependencies(transport: str) -> None:
             import uvicorn  # noqa: F401
             from starlette.applications import Starlette  # noqa: F401
             from mcp.server.fastmcp.server import StreamableHTTPASGIApp  # noqa: F401
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
-                "Streamable HTTP transport requires: mcp, uvicorn, and starlette. "
-                "Install them with: pip install mcp uvicorn starlette"
-            )
+                "Streamable HTTP transport requires: mcp (>=1.0,<2.0), uvicorn, and starlette. "
+                "Install them with: pip install 'mcp>=1.0,<2.0' uvicorn starlette"
+            ) from exc
 
 
 def main():
