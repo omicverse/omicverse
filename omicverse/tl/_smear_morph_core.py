@@ -812,7 +812,13 @@ def group_laplace_prior(context, outcome, groups, outcomes=None, alpha=1.0):
     return prior
 
 
-# Library defaults of ``fit_two_axis_classifier``.  Chosen by comparing stain sets
+# Library defaults of ``fit_two_axis_classifier``: the original behaviour (``"all"``:
+# the stain columns measured before the ``stain_core_*`` features existed; ``"group"``
+# prior).  The options below are opt-in.  As defaults, ``"core"`` + ``"tempered"``
+# lowered an end-to-end blood-culture Gram-call evaluation (1 of 4 runs passed vs 3 of 3
+# on the original defaults), so they are not the default.
+#
+# Evidence for the opt-in options, from comparing stain sets
 # {all, fraction, core, ratios} x priors {group, tempered, flat, em} on (i) leave-one-
 # species-out and 4-fold group splits of a 17-species development Gram-stain cohort,
 # (ii) train-on-development / test-on the CC-BY positive-blood-culture Gram-stain set of
@@ -822,10 +828,9 @@ def group_laplace_prior(context, outcome, groups, outcomes=None, alpha=1.0):
 # macro / Gram recall without lowering the worst class or worst species, and it reduced
 # the unseen-cohort species with Gram recall < 50 % from 7 to 4 of 50 (blood culture).
 # "em" was best on the development splits but collapses when the colour score itself
-# is shifted (respiratory specimens), so it stays opt-in.  ``"all"`` / ``"group"`` give
-# the original behaviour.
-DEFAULT_STAIN_FEATURE = "core"
-DEFAULT_PRIOR = "tempered"
+# is shifted (respiratory specimens).
+DEFAULT_STAIN_FEATURE = "all"
+DEFAULT_PRIOR = "group"
 
 STAIN_FEATURE_SETS = {
     # whole-object primary-dye fraction (``stain_index`` of earlier versions)
@@ -847,11 +852,18 @@ STAIN_FEATURE_SETS = {
 def stain_feature_columns(names, stain_feature="all"):
     """Field-summary columns of the chosen per-object colour measurements.
 
-    ``"all"``: every ``stain_*`` column (``feature_columns(names, "stain")``);
-    a key of ``STAIN_FEATURE_SETS`` or a list of per-object keys: the field
-    summaries (``<key>_q10`` ... ``<key>_std``) of exactly those keys."""
+    ``"all"`` (default): every ``stain_*`` column except the ``stain_core_*``
+    ones, i.e. the stain stage of earlier versions; ``"all_with_core"``: every
+    ``stain_*`` column (``feature_columns(names, "stain")``); a key of
+    ``STAIN_FEATURE_SETS`` or a list of per-object keys: the field summaries
+    (``<key>_q10`` ... ``<key>_std``) of exactly those keys."""
     if isinstance(stain_feature, str) and stain_feature == "all":
+        return [c for c in feature_columns(names, "stain") if not c.startswith("stain_core_")]
+    if isinstance(stain_feature, str) and stain_feature == "all_with_core":
         return feature_columns(names, "stain")
+    if isinstance(stain_feature, str) and stain_feature not in STAIN_FEATURE_SETS:
+        raise ValueError(f"unknown stain_feature {stain_feature!r}; use 'all', 'all_with_core', "
+                         f"a list of per-object keys or one of {sorted(STAIN_FEATURE_SETS)}")
     keys = STAIN_FEATURE_SETS[stain_feature] if isinstance(stain_feature, str) else tuple(stain_feature)
     stats = ("_q10", "_q25", "_q50", "_q75", "_q90", "_mean", "_std")
     cols = [c for c in names if any(c == k + st for k in keys for st in stats)]
@@ -944,11 +956,14 @@ def fit_two_axis_classifier(X, labels, groups, label_axes, feature_names=None,
         new ones and overrides the shape prior); ``None`` keeps the raw logit.
     stain_feature : which per-object colour measurements feed the stain stage
         when ``stain_columns`` is not given (see ``stain_feature_columns``);
-        None = ``DEFAULT_STAIN_FEATURE`` (``"core"``): ``"all"`` every ``stain_*`` field summary (the original behaviour), a
-        preset name of ``STAIN_FEATURE_SETS`` or a list of per-object keys.
+        None = ``DEFAULT_STAIN_FEATURE`` (``"all"``, the original behaviour:
+        every ``stain_*`` field summary except the ``stain_core_*`` ones);
+        opt-in: ``"all_with_core"``, a preset name of ``STAIN_FEATURE_SETS``
+        (e.g. ``"core"``) or a list of per-object keys.
     prior : how P(stain | shape) enters the decision (``predict_two_axis``);
-        None = ``DEFAULT_PRIOR`` (``"tempered"``):
-        ``"group"`` the group-counted Laplace prior at full weight (original);
+        None = ``DEFAULT_PRIOR`` (``"group"``):
+        ``"group"`` the group-counted Laplace prior at full weight (original,
+        default); opt-in:
         ``"tempered"`` its log-odds multiplied by ``prior_weight`` (a power
         prior: a shape -> stain association learned from a handful of species
         is only partly trusted on species never seen);

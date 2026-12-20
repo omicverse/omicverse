@@ -197,7 +197,12 @@ def test_core_colour_features_are_amount_invariant():
 def test_stain_feature_columns_presets():
     names = ["cell_aspect_q50", "stain_od_mean_q50", "stain_primary_fraction_q50",
              "stain_primary_fraction_std", "stain_core_red_od_share_q25", "stain_index_q50"]
-    assert core.stain_feature_columns(names, "all") == core.feature_columns(names, "stain")
+    # "all" (default) = the stain columns of earlier versions: no stain_core_* summaries
+    assert core.stain_feature_columns(names, "all") == ["stain_od_mean_q50", "stain_primary_fraction_q50",
+                                                        "stain_primary_fraction_std"]
+    assert core.stain_feature_columns(names, "all_with_core") == core.feature_columns(names, "stain")
+    with pytest.raises(ValueError):
+        core.stain_feature_columns(names, "no_such_preset")
     assert core.stain_feature_columns(names, "fraction") == ["stain_primary_fraction_q50",
                                                              "stain_primary_fraction_std"]
     assert core.stain_feature_columns(names, ["stain_core_red_od_share"]) == ["stain_core_red_od_share_q25"]
@@ -251,3 +256,25 @@ def test_em_prior_recovers_unseen_positive_rods():
     for p in ("tempered", "flat", "em"):
         m = core.fit_two_axis_classifier(X, y, g, axes, positive_stain="A", prior=p, stain_feature="core")
         assert np.mean(core.predict_two_axis(m, Xn) == "A_rod") >= 0.8
+
+
+def test_defaults_are_the_original_behaviour():
+    # the new colour features and priors are opt-in: defaults stay stain_feature='all'
+    # (no stain_core_* columns) and the full group prior
+    import inspect
+    from omicverse.tl import _smear_morph as sm
+    assert core.DEFAULT_STAIN_FEATURE == "all" and core.DEFAULT_PRIOR == "group"
+    sig = inspect.signature(sm.two_axis_classifier_fit).parameters
+    assert sig["stain_feature"].default == "all" and sig["prior"].default == "group"
+    rng = np.random.default_rng(6)
+    X, y, g = _weak_colour_cohort(rng)
+    X = X.copy()
+    X["stain_core_red_od_share_q50"] = rng.normal(size=len(X))     # a core column is present
+    axes = {"A_round": ("round", "A"), "A_rod": ("rod", "A"), "B_rod": ("rod", "B")}
+    m = core.fit_two_axis_classifier(X, y, g, axes, positive_stain="A")
+    assert m["prior_mode"] == "group" and m["stain_feature"] == "all"
+    cols = [m["feature_names"][i] for i in m["stain_index"]]
+    assert cols and not any(c.startswith("stain_core_") for c in cols)
+    explicit = core.fit_two_axis_classifier(X, y, g, axes, positive_stain="A",
+                                            stain_feature="all", prior="group")
+    assert list(core.predict_two_axis(m, X)) == list(core.predict_two_axis(explicit, X))
