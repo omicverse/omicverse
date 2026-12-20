@@ -126,12 +126,12 @@ class Ordinate:
         pd.DataFrame indexed by sample with columns ``NMDS1..NMDSn``.
         """
         try:
-            from sklearn.manifold import MDS
+            from sklearn.manifold import MDS  # noqa: F401
         except ImportError as exc:
             raise ImportError("Ordinate.nmds requires scikit-learn.") from exc
-        mds = MDS(n_components=n, dissimilarity="precomputed",
-                  random_state=random_state, n_init=4,
-                  normalized_stress="auto")
+        from .._sklearn_compat import make_mds
+        mds = make_mds(n_components=n, random_state=random_state, n_init=4,
+                       normalized_stress="auto")
         coords = mds.fit_transform(self.D)
         self.result_["nmds"] = coords
         key = f"{self.dist_key}_nmds"
