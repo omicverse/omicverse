@@ -99,7 +99,9 @@ fit_haplotype_prior = register_function(
     category="genetics",
     description="Learn a population haplotype prior p(h | covariates, group) from phased and/or "
                 "unphased founders (hap=None + genotypes=..., EM over compatible diplotypes with a "
-                "genotype-dependent NO_CALL model) under a sampling design: latent shared-family (founder / community) classes whose "
+                "genotype-dependent NO_CALL model; with anchor_weights the EM is checked against the "
+                "design-weighted anchors-only estimate and rejected when it falls outside its "
+                "bootstrap variability) under a sampling design: latent shared-family (founder / community) classes whose "
                 "mixing depends on a family-level group label, and within classes a penalised "
                 "multinomial-logit surface on continuous covariates (ancestry, PCs). Class number, "
                 "basis (constant / linear / quadratic / quadratic+RBF), class-shared vs per-class "
@@ -108,7 +110,8 @@ fit_haplotype_prior = register_function(
                 "diplotype given the other's (shared class), joint candidate priors and "
                 "design-weighted population averages.",
     examples=["prior = ov.genetics.fit_haplotype_prior(h1, h2, ancestry, family_ids, groups=proxy, weights=w)",
-              "prior = ov.genetics.fit_haplotype_prior(h1_or_None, h2_or_None, x, fids, groups, w1, genotypes=gl)",
+              "prior = ov.genetics.fit_haplotype_prior(h1_or_None, h2_or_None, x, fids, groups, w1, genotypes=gl, "
+              "anchor_weights=w12)  # w1 first-phase weights of all founders, w12 two-phase weights of anchors",
               "p = prior.haplotype_probs(x_new, group='Q2')",
               "pg = prior.conditional_diplotype_prob(pat_pair, x_father, mat_pair, x_mother, group='Q2')"],
     related=["ov.genetics.two_phase_weights", "ov.genetics.haplotype_frequencies"],

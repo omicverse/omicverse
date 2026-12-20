@@ -844,7 +844,9 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
                         missingness_penalty: float = 1.0,
                         genotype_error: float = 0.0,
                         em_max_iter: int = 500, em_tol: float = 1e-7,
-                        em_rounds: int = 1, posterior_min: float = 1e-3) -> HaplotypePrior:
+                        em_rounds: int = 1, posterior_min: float = 1e-3,
+                        anchor_weights=None, combine: str = "auto",
+                        guard_alpha: float = 0.05, guard_boot: int = 400) -> HaplotypePrior:
     """Learn a population haplotype prior that depends on covariates and a group label.
 
     Founders may be *phased* (both haplotypes known, e.g. phase-validated
@@ -887,12 +889,34 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
         Per-person sampling weights (equal within a family), e.g.
         ``two_phase_weights(pi_inclusion, pi_validation)`` when only the
         phase-validated (second-phase) families are passed. When ALL founders
-        are passed (phased + unphased), use first-phase weights
-        ``two_phase_weights(pi_inclusion)``: second-phase selection only
-        decides which founders have phase revealed, which is ignorable for
-        the likelihood when it depends on observed data only. The estimand
-        is the population *before* sampling, so biased (ascertained)
-        inclusion must be undone here, not modelled as a covariate.
+        are passed (phased + unphased), these are the FIRST-phase weights
+        ``two_phase_weights(pi_inclusion)`` of every founder (phased ones
+        included), and the phased founders' two-phase weights go to
+        ``anchor_weights``. The estimand is the population *before*
+        sampling, so biased (ascertained) inclusion must be undone here, not
+        modelled as a covariate.
+    anchor_weights
+        With unphased founders: the two-phase weights
+        ``two_phase_weights(pi_inclusion, pi_validation)`` of the phased
+        (second-phase, "anchor") founders, one entry per person (ignored for
+        unphased persons). The anchors alone are then a design-weighted
+        sample of the population, which ``combine`` uses as the reference.
+    combine
+        How phased anchors and unphased founders are combined when
+        ``anchor_weights`` is given. ``"em"``: the diplotype EM over all
+        founders with first-phase ``weights`` (efficient; consistent when
+        second-phase selection depends on observed data only and the
+        genotype / NO_CALL evidence model holds). ``"anchors"``: the anchors
+        alone with ``anchor_weights`` (the design-based estimate, exactly
+        the phased-only path). ``"auto"`` (default): fit the EM, then compare
+        its population frequencies with the anchors-only Hajek frequencies
+        (a Hausman-type check: the anchor estimate is consistent by design,
+        the EM estimate is efficient but model-dependent). If their total
+        variation distance exceeds the ``1 - guard_alpha`` quantile of the
+        anchors-only estimate's own family-bootstrap distance
+        (``guard_boot`` replicates), the EM is rejected and the anchors-only
+        fit is returned. ``.selection['combine']`` records the decision and
+        the statistic. Without ``anchor_weights`` the EM is used as before.
     n_components
         Number of latent classes, or ``"auto"`` (1..max_components chosen on
         held-out families).
@@ -953,6 +977,8 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
     hap_a = list(hap_a)
     hap_b = list(hap_b)
     n = len(hap_a)
+    if combine not in ("auto", "em", "anchors"):
+        raise ValueError("combine must be 'auto', 'em' or 'anchors'")
     x = np.atleast_2d(np.asarray(covariates, dtype=float))
     if x.shape[0] != n:
         x = x.T if x.shape[1] == n else x
@@ -967,11 +993,42 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
                     holdout_fraction=holdout_fraction, n_rbf_centers=n_rbf_centers, n_starts=n_starts,
                     refine_iter=refine_iter, random_state=random_state, verbose=verbose)
     phased = [None if (a is None or b is None) else (a, b) for a, b in zip(hap_a, hap_b)]
+    is_ph = np.array([p is not None for p in phased])
+    aw = None
+    if anchor_weights is not None:
+        aw = np.asarray(anchor_weights, dtype=float)
+        if aw.shape != (n,):
+            raise ValueError("anchor_weights must have one entry per person")
+        if not is_ph.any():
+            raise ValueError("anchor_weights given but no phased founders")
+        if np.any(~np.isfinite(aw[is_ph])) or np.any(aw[is_ph] <= 0):
+            raise ValueError("anchor_weights of phased founders must be finite and > 0")
     if genotypes is None and all(p is not None for p in phased):
-        cat, pop_freq = haplotype_frequencies(hap_a, hap_b, w, catalog=catalog)
-        model = _fit_prior_rows(hap_a, hap_b, np.ones(n), x, family_ids, groups, w, cat, pop_freq, **settings)
+        ww = w if aw is None else aw / aw.mean()
+        cat, pop_freq = haplotype_frequencies(hap_a, hap_b, ww, catalog=catalog)
+        model = _fit_prior_rows(hap_a, hap_b, np.ones(n), x, family_ids, groups, ww, cat, pop_freq, **settings)
         model.missingness = None
         return model
+
+    def anchors_only(reason, extra=None):
+        idx = np.flatnonzero(is_ph)
+        m = fit_haplotype_prior([hap_a[i] for i in idx], [hap_b[i] for i in idx], x[idx],
+                                [family_ids[i] for i in idx],
+                                None if groups is None else [groups[i] for i in idx], aw[idx],
+                                catalog=catalog, **settings)
+        m.selection["combine"] = dict({"used": "anchors", "reason": reason,
+                                       "n_phased": int(is_ph.sum()), "n_unphased_ignored": int((~is_ph).sum())},
+                                      **(extra or {}))
+        return m
+
+    if aw is not None and combine == "anchors":
+        return anchors_only("combine='anchors'")
+    if aw is None and is_ph.any() and not is_ph.all():
+        import warnings
+        warnings.warn("fit_haplotype_prior: phased and unphased founders combined without anchor_weights; "
+                      "the diplotype EM is used unchecked. Pass the anchors' two-phase weights as "
+                      "anchor_weights (and first-phase weights as weights) so the EM is checked against "
+                      "the design-based anchors-only estimate.", UserWarning, stacklevel=2)
 
     # ---- unphased founders: diplotype EM over genotype likelihoods
     if catalog is None:
@@ -989,6 +1046,12 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
                                   missingness_penalty=missingness_penalty, genotype_error=genotype_error,
                                   max_iter=em_max_iter, tol=em_tol)
     pop_freq = em["frequencies"]
+    guard = None
+    if aw is not None and combine == "auto":
+        guard = _anchor_guard(phased, is_ph, aw, family_ids, cat, pop_freq, guard_alpha, guard_boot,
+                              random_state)
+        if guard["reject_em"]:
+            return anchors_only("EM frequencies outside the anchors-only sampling variability", guard)
     iu, ju = em["diplotypes"]
     unph = em["unphased_index"]
     usable = np.array([p is not None for p in phased]) | np.isin(np.arange(n), unph)
@@ -1038,7 +1101,38 @@ def fit_haplotype_prior(hap_a: Sequence[Optional[str]], hap_b: Sequence[Optional
         "em_loglik": float(em["loglik"]),
         "em_rounds": int(em_rounds),
     })
+    model.selection["combine"] = dict({"used": "em"}, **(guard or {}))
     return model
+
+
+def _anchor_guard(phased, is_ph, aw, family_ids, cat, em_freq, alpha, n_boot, seed):
+    """Hausman-type check of the diplotype-EM frequencies against the
+    anchors-only design-based (Hajek) frequencies: total variation distance
+    vs the anchors' own family-bootstrap distance distribution."""
+    index = {h: k for k, h in enumerate(cat)}
+    idx = np.flatnonzero(is_ph)
+    fams = {}
+    for i in idx:
+        fams.setdefault(family_ids[i], []).append(i)
+    keys = list(fams)
+    S = np.zeros((len(keys), len(cat)))          # weighted haplotype counts per family
+    W = np.zeros(len(keys))                      # weighted haplotype copies per family
+    for f, k in enumerate(keys):
+        for i in fams[k]:
+            for h in phased[i]:
+                if h in index:
+                    S[f, index[h]] += aw[i]
+                    W[f] += aw[i]
+    f_anchor = S.sum(0) / W.sum()
+    stat = 0.5 * float(np.abs(np.asarray(em_freq) - f_anchor).sum())
+    rng = np.random.default_rng(seed)
+    m = rng.multinomial(len(keys), np.full(len(keys), 1.0 / len(keys)), size=int(n_boot)).astype(float)
+    fb = (m @ S) / (m @ W)[:, None]
+    null = 0.5 * np.abs(fb - f_anchor[None, :]).sum(1)
+    crit = float(np.quantile(null, 1.0 - float(alpha)))
+    return {"tv_em_vs_anchors": stat, "tv_anchor_bootstrap_crit": crit,
+            "guard_alpha": float(alpha), "reject_em": bool(stat > crit),
+            "n_anchor_families": len(keys)}
 
 
 def _fit_prior_rows(hap_a, hap_b, mass, x, family_ids, groups, w, cat, pop_freq, *,

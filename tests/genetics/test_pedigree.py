@@ -353,3 +353,68 @@ def test_fit_prior_with_unphased_founders(mnar_cohort):
     assert np.isclose(model.population_frequencies.sum(), 1.0)
     p = model.haplotype_probs(np.array([[0.3, 0.3, 0.4]]), "G1")
     assert np.allclose(p.sum(axis=1), 1.0)
+
+
+# ---------------------------------------------------------------------------
+# combining phased anchors (two-phase weights) with unphased founders
+# (first-phase weights): EM checked against the design-based anchors
+# ---------------------------------------------------------------------------
+def _combined_inputs(sim, corrupt_unphased=False):
+    fam = {f["family_id"]: f for f in sim["families"]}
+    people = sim["people"]
+    val = np.array([fam[p["family_id"]]["validated"] for p in people])
+    pi1 = [fam[p["family_id"]]["first_phase_prob"] for p in people]
+    pi2 = [fam[p["family_id"]]["second_phase_prob"] for p in people]
+    w1 = pc.two_phase_weights(pi1)
+    w12 = np.where(val, pc.two_phase_weights(pi1, pi2, normalize=False), np.nan)
+    gl = []
+    for p, v in zip(people, val):
+        g = p["genotype_likelihood"].copy()
+        if corrupt_unphased and not v:
+            g[:4] = g[:4, ::-1]          # the unphased founders' assay reports the other allele
+        gl.append((g, p["called"]))
+    args = ([p["hap_a"] if v else None for p, v in zip(people, val)],
+            [p["hap_b"] if v else None for p, v in zip(people, val)],
+            np.array([p["x"] for p in people]), [p["family_id"] for p in people],
+            [p["group"] for p in people], w1)
+    kw = dict(genotypes=gl, anchor_weights=w12, max_components=2, bases=("constant",),
+              penalties=(1.0,), concentrations=(1.0,), n_starts=1, em_rounds=0)
+    return args, kw, val, people, w12
+
+
+def test_combine_auto_keeps_em_when_consistent_and_falls_back_when_not(mnar_cohort):
+    sim = mnar_cohort
+    args, kw, val, people, w12 = _combined_inputs(sim)
+    m = pc.fit_haplotype_prior(*args, **kw)
+    c = m.selection["combine"]
+    assert c["used"] == "em" and not c["reject_em"]
+    tv_em = _tv_truth(sim, m.catalog, m.population_frequencies)
+    # anchors-only (design-based) reference
+    ref = pc.fit_haplotype_prior(*args, **dict(kw, combine="anchors"))
+    assert ref.selection["combine"]["used"] == "anchors"
+    tv_anchor = _tv_truth(sim, ref.catalog, ref.population_frequencies)
+    assert tv_em < tv_anchor
+    # anchors-only equals the phased-only path with the two-phase weights
+    idx = np.flatnonzero(val)
+    old = pc.fit_haplotype_prior([people[i]["hap_a"] for i in idx], [people[i]["hap_b"] for i in idx],
+                                 args[2][idx], [args[3][i] for i in idx], [args[4][i] for i in idx], w12[idx],
+                                 max_components=2, bases=("constant",), penalties=(1.0,),
+                                 concentrations=(1.0,), n_starts=1)
+    assert np.allclose(old.population_frequencies, ref.population_frequencies)
+    # biased evidence for the unphased founders: the EM is rejected, anchors are used
+    args_b, kw_b, *_ = _combined_inputs(sim, corrupt_unphased=True)
+    mb = pc.fit_haplotype_prior(*args_b, **kw_b)
+    cb = mb.selection["combine"]
+    assert cb["used"] == "anchors" and cb["reject_em"]
+    assert cb["tv_em_vs_anchors"] > cb["tv_anchor_bootstrap_crit"]
+    assert np.allclose(mb.population_frequencies, ref.population_frequencies)
+    with pytest.raises(ValueError):
+        pc.fit_haplotype_prior(*args, **dict(kw, combine="nope"))
+
+
+def test_mixed_founders_without_anchor_weights_warn(mnar_cohort):
+    args, kw, *_ = _combined_inputs(mnar_cohort)
+    kw = dict(kw); kw.pop("anchor_weights")
+    with pytest.warns(UserWarning, match="anchor_weights"):
+        m = pc.fit_haplotype_prior(*args, **kw)
+    assert m.selection["combine"]["used"] == "em"
