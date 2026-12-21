@@ -647,26 +647,39 @@ def test_points_path_defaults_are_unchanged_and_report_the_new_diagnostics():
     assert rep["warnings"] == []
 
 
-@pytest.mark.parametrize("ratio,morph,path,terms", [
-    (0.10, "auto", "auto", (False, False)),       # registration already accurate
-    (0.35, "auto", "auto", (True, True)),         # the benchmarked band
-    (0.80, "auto", "auto", (False, False)),       # neighbourhood scrambled
+@pytest.mark.parametrize("stat,morph,path,terms", [
+    (0.05, "auto", "auto", (False, False)),       # the overlap is nearly all matched
+    (0.30, "auto", "auto", (True, True)),         # the benchmarked band
+    (0.80, "auto", "auto", (False, False)),       # neighbourhood already scrambled
     (float("nan"), "auto", "auto", (False, False)),   # not measurable: change nothing
-    (0.10, True, "auto", (True, False)),          # forced on outside the band
-    (0.35, False, False, (False, False)),         # forced off inside it
+    (0.05, True, "auto", (True, False)),          # forced on outside the band
+    (0.30, False, False, (False, False)),         # forced off inside it
     (0.80, "auto", True, (True, True)),           # path forces the descriptor too
 ])
-def test_evidence_band_decides_per_instance(ratio, morph, path, terms):
+def test_evidence_band_decides_per_instance(stat, morph, path, terms):
     """The default is not 'always on' nor 'always off': it is on in the measured
     regime the benchmark supports, and the reason is spelled out."""
     from omicverse.space._cellmatch import _EVIDENCE_BAND, _evidence_decision
 
-    use_m, use_p, why = _evidence_decision(ratio, morph, path)
+    use_m, use_p, why = _evidence_decision(stat, morph, path)
     assert (use_m, use_p) == terms, why
     assert isinstance(why, str) and why
-    if np.isfinite(ratio):
-        assert ("%.3f" % ratio) in why
-    assert _EVIDENCE_BAND[0] < _EVIDENCE_BAND[1]
+    if np.isfinite(stat):
+        assert ("%.3f" % stat) in why
+    assert 0.0 < _EVIDENCE_BAND[0] < _EVIDENCE_BAND[1] < 1.0
+
+
+def test_overlap_shortfall_is_the_selector_statistic():
+    """The statistic the default gates on: unmatched cells of the registered
+    overlap, over the same denominator report['matchable'] uses."""
+    from omicverse.space._cellmatch import _overlap_shortfall
+
+    in_f = np.ones(40, bool)
+    in_m = np.ones(50, bool)
+    assert _overlap_shortfall(np.arange(30), (in_f, in_m)) == pytest.approx(0.25)
+    assert _overlap_shortfall(np.arange(40), (in_f, in_m)) == pytest.approx(0.0)
+    assert _overlap_shortfall(np.arange(45), (in_f, in_m)) == pytest.approx(0.0)
+    assert np.isnan(_overlap_shortfall(np.arange(3), (np.ones(5, bool), in_m)))
 
 
 def test_morphology_report_and_fallback_on_the_image_path():

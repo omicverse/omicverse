@@ -33,6 +33,12 @@ from .._registry import register_function
 
 __all__ = ["nucleus_shape", "shape_cost"]
 
+#: Quantile of a modality's own centroid intensities taken as "this is what a
+#: nucleus looks like" in the intervening-gap term. A low quantile, because
+#: nuclear brightness varies several-fold across a section and a median would
+#: penalise half the cells for being below average.
+_LEVEL_QUANTILE = 0.25
+
 #: Cells x window pixels held in one temporary of the mean-shift iteration; the
 #: descriptor runs in blocks of this many window samples so a field with 10^5
 #: nuclei costs the same memory as one with 10^3.
@@ -301,22 +307,27 @@ def _profile_min_and_ends(img, p0, p1, n_samples):
 
 
 def _gap_penalty(img, p_from, p_to, level, n_samples):
-    """Evidence against a pair from one modality's image.
+    """Evidence against a pair from one modality's image, in [0, 1.5].
 
-    Two terms, both in [0, ~1]:
+    Two terms:
 
     * a **dark valley** between the endpoints -- ``min(end0, end1) - min`` along
-      the segment. Two points on the same nucleus (or on touching nuclei) are
-      connected by bright signal; two points on different nuclei separated by
-      background are not;
-    * an **endpoint that is not a nucleus** -- ``level - end`` where ``level``
-      is the typical intensity at this modality's own centroids. A centroid
-      sitting on background in its own image carries no shape evidence at all.
+      the segment, in [0, 1]. Two points on the same nucleus (or on touching
+      nuclei) are connected by bright signal; two points on different nuclei
+      separated by background are not;
+    * an **endpoint that is not a nucleus** -- how far below ``level`` the
+      endpoint sits, *as a fraction of* ``level``, in [0, 1] per endpoint.
+      ``level`` is a low quantile of this modality's own centroid intensities
+      (:func:`path_evidence_context`), not their median: nuclear brightness
+      varies several-fold across a section, so a median would by construction
+      penalise half the cells for being dimmer than average, which is not
+      evidence about anything.
     """
     e0, e1, lo = _profile_min_and_ends(img, p_from, p_to, n_samples)
-    valley = np.maximum(0.0, np.minimum(e0, e1) - lo)
-    ends = np.maximum(0.0, level - e0) + np.maximum(0.0, level - e1)
-    return valley + 0.5 * ends
+    valley = np.clip(np.minimum(e0, e1) - lo, 0.0, 1.0)
+    lv = max(float(level), 1e-6)
+    ends = (np.clip((lv - e0) / lv, 0.0, 1.0) + np.clip((lv - e1) / lv, 0.0, 1.0))
+    return valley + 0.25 * ends
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +346,7 @@ def shape_cost(
     dist_weight: float = 1.0,
     maha_max: float = 4.0,
     clipped_maha_max: float = 0.0,
+    path_max: float = 1.5,
     path: Optional[dict] = None,
 ):
     """Build the shape-aware pair cost used by ``match_cells``.
@@ -405,7 +417,10 @@ def shape_cost(
         lim = np.where(clip_f[fix_idx] | clip_m[mov_idx], clipped_maha_max, maha_max)
         maha = np.minimum(maha, lim)
         if path is not None:
-            maha = maha + np.minimum(_path_term(path, mov_idx, fix_idx, delta), lim)
+            # the connectivity evidence is a bounded nudge, not a veto: it may add
+            # at most ``path_max`` pooled sigmas on top of the shape disagreement
+            gap = np.minimum(_path_term(path, mov_idx, fix_idx, delta), path_max)
+            maha = np.minimum(maha + gap, lim)
         m = weight * length * maha
         return np.sqrt(m * m + dist_weight * dist * dist)
 
@@ -448,7 +463,7 @@ def path_evidence_context(fixed_image, moving_image, fixed_xy, moving_xy,
             return 0.0
         ij = np.clip(np.round(pts).astype(np.int64), 0,
                      [img.shape[1] - 1, img.shape[0] - 1])
-        return float(np.median(img[ij[:, 1], ij[:, 0]]))
+        return float(np.quantile(img[ij[:, 1], ij[:, 0]], _LEVEL_QUANTILE))
     return {"fixed_image": np.asarray(fixed_image, float),
             "moving_image": np.asarray(moving_image, float),
             "fixed_xy": fx, "moving_xy": mx,

@@ -206,6 +206,22 @@ def run_arm(sc, arm, *, gate_factor=0.5, weight=0.35, adaptive=True, max_frac=No
                              cov_floor=(CM._SHAPE_COV_FLOOR_FRAC * cap) ** 2, path=path)
 
     base = warped
+    # --- the statistics a caller could switch on, measured on the shape-free
+    # --- first assignment exactly as match_cells measures them
+    f_in_m0 = sc["fwd"](fixed)
+    mi0, fj0, d0 = CM._assign(fixed, warped, cap)
+    mi0g, fj0g, pos0 = CM._grow(fixed, warped, mi0, fj0, cap)
+    sig = (CM._gate_evidence(fixed, base, pos0, mi0g, fj0g, cap, spacing)["sigma"]
+           if len(mi0g) >= 10 else np.nan)
+    stats = {
+        "stat_sigma": sig / spacing if np.isfinite(sig) else np.nan,
+        "stat_p90": (float(np.quantile(np.linalg.norm(pos0[mi0g] - fixed[fj0g], axis=1), 0.9))
+                     / spacing if len(mi0g) else np.nan),
+    }
+    ov0 = CM._overlap(fixed, pos0, spacing, fixed_shape=sc["f_shape"],
+                      moving_shape=sc["m_shape"], fixed_in_moving=f_in_m0, count=True)
+    stats["stat_unmatched"] = CM._overlap_shortfall(mi0g, ov0)
+
     mi, fj, _ = CM._assign(fixed, warped, cap, cost_fn)
     mi, fj, pos = CM._grow(fixed, warped, mi, fj, cap, cost_fn=cost_fn)
     mi, fj, pos, gate, _b, ev = CM._gate_stage(
@@ -222,8 +238,10 @@ def run_arm(sc, arm, *, gate_factor=0.5, weight=0.35, adaptive=True, max_frac=No
         cost_fn=cost_fn)
     correct = int((sc["f_ids"][fj] == sc["m_ids"][mi]).sum())
     n_pairs, n_truth = len(mi), len(sc["truth"])
-    return {"precision": correct / max(n_pairs, 1), "recall": correct / max(n_truth, 1),
-            "n_pairs": n_pairs, "correct": correct, "n_truth": n_truth}
+    out = {"precision": correct / max(n_pairs, 1), "recall": correct / max(n_truth, 1),
+           "n_pairs": n_pairs, "correct": correct, "n_truth": n_truth}
+    out.update({k: (float(v) if np.isfinite(v) else None) for k, v in stats.items()})
+    return out
 
 
 def _one(job):
