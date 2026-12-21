@@ -35,7 +35,7 @@ from ._reid import (load_reid_backbone, reid_embed, reid_view_center, reid_candi
                     reid_fit_projection, reid_select_threshold, reid_open_set_cluster,
                     reid_pipeline, reid_screen_backbones,
                     reid_crop_aspect_report, ReidCropAspectWarning,
-                    reid_verify_precision)
+                    reid_verify_precision, reid_compare_projection)
 from ._qsm import (qsm_load_multi_echo, qsm_save_nifti, qsm_brain_mask, qsm_unwrap_phase,
                    qsm_multi_echo_field, qsm_background_removal, qsm_dipole_inversion,
                    qsm_reconstruct, qsm_dipole_kernel, qsm_forward_field, qsm_numerical_phantom)
@@ -73,7 +73,7 @@ __all__ = ["mediation_transport_r_source", "mediation_transport", "sae_source", 
            "reid_fit_projection", "reid_select_threshold", "reid_open_set_cluster",
            "reid_pipeline", "reid_screen_backbones",
            "reid_crop_aspect_report", "ReidCropAspectWarning",
-           "reid_verify_precision",
+           "reid_verify_precision", "reid_compare_projection",
            "qsm_load_multi_echo", "qsm_save_nifti", "qsm_brain_mask", "qsm_unwrap_phase",
            "qsm_multi_echo_field", "qsm_background_removal", "qsm_dipole_inversion",
            "qsm_reconstruct", "qsm_dipole_kernel", "qsm_forward_field", "qsm_numerical_phantom",
