@@ -705,3 +705,107 @@ def test_must_link_flag_reaches_the_clustering():
     gated = reid_open_set_cluster(xq @ xq.T, must_link_verified=False, **common)
     assert adjusted_rand_score(y[q_idx], gated["labels"]) > \
         adjusted_rand_score(y[q_idx], bad["labels"])
+
+
+# ── the projection judged on the clustering objective ──────────────────────
+
+def _projection_case(n_ids, per_id, sig_dim, nuisance, seed):
+    """Embeddings whose identity signal is buried under nuisance dimensions."""
+    rng = np.random.default_rng(seed)
+    y = np.repeat(np.arange(n_ids), per_id).astype(str)
+    sig = rng.normal(size=(n_ids, sig_dim))[np.repeat(np.arange(n_ids), per_id)] \
+        + 0.3 * rng.normal(size=(len(y), sig_dim))
+    x = np.hstack([sig, rng.normal(size=(len(y), nuisance))])
+    return x / np.linalg.norm(x, axis=1, keepdims=True), y
+
+
+def test_compare_projection_judges_the_clustering_objective_over_splits():
+    from omicverse.tl._reid import reid_compare_projection, reid_fit_projection
+    x, y = _projection_case(40, 6, 8, 100, seed=31)
+    pj = reid_fit_projection(x, y, n_pca=96)
+    oof = pj["reference_oof"]
+    cmp = reid_compare_projection(x @ x.T, oof @ oof.T, y, n_query=60, n_splits=5, log=None)
+    assert set(cmp) >= {"better", "objective_raw", "objective_proj", "ari_raw", "ari_proj",
+                        "gain", "min_gain", "n_splits_used", "per_split"}
+    assert cmp["n_splits_used"] == 5
+    per = cmp["per_split"]
+    assert set(per["variant"]) == {"raw", "projection"}
+    assert len(per) == 10
+    # the cut each variant is scored at was tuned on the OTHER splits
+    assert {"split", "attach_threshold", "threshold", "ari", "objective"} <= set(per.columns)
+    # a strong identity signal under heavy nuisance: the projection should win
+    assert cmp["better"] is True
+    assert cmp["gain"] == pytest.approx(cmp["objective_proj"] - cmp["objective_raw"], abs=1e-3)
+
+
+def test_compare_projection_is_paired_and_min_gain_is_respected():
+    from omicverse.tl._reid import reid_compare_projection
+    x, y = _projection_case(30, 5, 8, 40, seed=32)
+    s = x @ x.T
+    # the same matrix twice: no difference, and the splits must be identical
+    same = reid_compare_projection(s, s, y, n_query=40, n_splits=4, log=None)
+    assert same["objective_raw"] == same["objective_proj"]
+    assert same["gain"] == 0.0 and same["better"] is False
+    per = same["per_split"]
+    a = per[per.variant == "raw"].reset_index(drop=True)
+    b = per[per.variant == "projection"].reset_index(drop=True)
+    assert list(a["threshold"]) == list(b["threshold"])
+    assert list(a["objective"]) == list(b["objective"])
+    # a demanding floor turns a real but small gain down
+    assert reid_compare_projection(s, s, y, n_query=40, n_splits=4,
+                                   min_gain=0.5, log=None)["better"] is False
+
+
+def test_pipeline_projection_decided_on_the_objective_not_the_auc(tmp_path, monkeypatch):
+    """Both criteria must be reachable and both reported; the null case (the
+    two rules agreeing) is a result too."""
+    torch = pytest.importorskip("torch")
+    import omicverse.tl._reid as R
+    from PIL import Image
+    rng = np.random.default_rng(33)
+    rows = []
+    for i in range(14):
+        for k in range(4):
+            a = np.clip(40 + 12 * i + rng.integers(-25, 26, (40, 40, 3)), 0, 255).astype(np.uint8)
+            Image.fromarray(a).save(tmp_path / f"j{i}_{k}.png")
+            rows.append((f"j{i}_{k}.png", f"ind{i}"))
+    ref = pd.DataFrame(rows, columns=["path", "identity"])
+
+    class Net(torch.nn.Module):
+        def forward(self, x):
+            return torch.nn.functional.adaptive_avg_pool2d(x, (3, 3)).flatten(1)
+
+    def tf(im):
+        a = np.asarray(im.convert("RGB").resize((24, 24)), dtype=np.float32) / 255.0
+        return torch.tensor(a).permute(2, 0, 1)
+
+    monkeypatch.setattr(R, "load_reid_backbone", lambda name, **k: (Net(), tf))
+
+    def _run(**kw):
+        return R.reid_pipeline(ref.path[::4].tolist(), reference_paths=ref.path,
+                               reference_labels=ref.identity, image_root=str(tmp_path),
+                               backbones=("toy",), verify=False, prefix="pj", log=None,
+                               open_set_kwargs={"n_rep": 2}, **kw)["report"]
+
+    cl = _run(projection_criterion="cluster", projection_splits=3)
+    assert cl["projection_criterion"] == "cluster"
+    for key in ("projection_objective", "projection_objective_ari",
+                "projection_objective_gain", "projection_splits_used",
+                "projection_auc_rule_would_say", "projection_auc", "projection"):
+        assert key in cl, key
+    assert isinstance(cl["projection"], bool)
+    assert isinstance(cl["projection_auc_rule_would_say"], bool)
+    assert cl["projection_splits_used"] >= 1
+
+    au = _run(projection_criterion="auc")
+    assert au["projection_criterion"] == "auc"
+    assert "projection_objective" not in au
+    # the old rule is exactly AUC-improves AND median images per identity >= 3
+    expect = (au["projection_auc"][1] > au["projection_auc"][0]
+              and au["median_images_per_identity"] >= 3)
+    assert au["projection"] is bool(expect)
+
+    forcing = _run(projection="on", projection_splits=3)
+    assert forcing["projection"] is True
+    off = _run(projection="off")
+    assert off["projection"] is False and "projection_auc" not in off
