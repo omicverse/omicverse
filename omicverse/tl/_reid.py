@@ -185,9 +185,9 @@ def _pil_interpolation(name):
 def _build_transform(size: int, mean, std, interpolation, crop_mode: str,
                      crop_pct: Optional[float], pad_fill):
     """Preprocessing for one ``crop_mode`` (see :func:`load_reid_backbone`)."""
-    import torchvision.transforms as T
     if crop_mode not in CROP_MODES:
         raise ValueError(f"crop_mode must be one of {CROP_MODES}, got {crop_mode!r}")
+    import torchvision.transforms as T
     interp = _pil_interpolation(interpolation)
     tv_interp = T.InterpolationMode(str(interpolation).lower()) \
         if str(interpolation).lower() in {m.value for m in T.InterpolationMode} \

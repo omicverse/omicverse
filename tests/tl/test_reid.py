@@ -327,6 +327,7 @@ def _mark_mass(tensor, left_fraction=0.2):
 def test_crop_mode_squash_and_pad_keep_the_whole_crop():
     """A mark at one end of a 3:1 crop must reach the model under 'squash' and
     'pad', and must be thrown away by 'center'."""
+    pytest.importorskip("torchvision")   # CI installs torch without it
     pytest.importorskip("torch")
     from omicverse.tl._reid import _build_transform
     img = _marked_strip(600, 200, mark="end")          # long/short = 3.0
@@ -352,6 +353,7 @@ def test_crop_mode_squash_and_pad_keep_the_whole_crop():
 
 
 def test_crop_mode_pad_preserves_aspect_and_squash_does_not():
+    pytest.importorskip("torchvision")   # CI installs torch without it
     pytest.importorskip("torch")
     from omicverse.tl._reid import _build_transform
     img = _marked_strip(600, 200, mark="centre", size=60)
@@ -421,6 +423,7 @@ def test_aspect_report_quantifies_what_a_centre_crop_keeps():
 
 
 def test_crop_aspect_report_warns_on_real_files(tmp_path):
+    pytest.importorskip("torchvision")   # CI installs torch without it
     pytest.importorskip("torch")
     from omicverse.tl._reid import (ReidCropAspectWarning, _build_transform,
                                     reid_crop_aspect_report)
@@ -449,6 +452,7 @@ def test_crop_aspect_report_warns_on_real_files(tmp_path):
 
 def test_reid_embed_warns_about_non_square_crops(tmp_path):
     torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")   # CI installs torch without torchvision
     from omicverse.tl._reid import (ReidCropAspectWarning, _build_transform, reid_embed)
     paths = []
     for i in range(8):
@@ -477,6 +481,7 @@ def test_reid_embed_warns_about_non_square_crops(tmp_path):
 
 def test_pipeline_reports_crop_aspect(tmp_path, monkeypatch):
     torch = pytest.importorskip("torch")
+    pytest.importorskip("torchvision")   # CI installs torch without torchvision
     pytest.importorskip("cv2")
     import omicverse.tl._reid as R
     rng = np.random.default_rng(11)
