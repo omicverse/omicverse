@@ -13,6 +13,10 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    # A hung worker used to sit until the 360-minute default. The healthy run is
+    # around 20-30 minutes, so an hour is slack rather than a constraint, and a
+    # hang now reports in an hour instead of six.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -57,6 +61,20 @@ jobs:
         # exit-zero treats all errors as warnings. The GitHub editor is 127 chars wide
         uv run --no-sync flake8 . --exclude=.venv --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
     - name: Test with pytest
+      env:
+        # One BLAS/OpenMP thread per worker. Without this each of the N worker
+        # processes starts its own thread pool sized to the whole machine, and
+        # they contend rather than add. Only one test reads these, and it
+        # passes the value in explicitly rather than from the environment.
+        OMP_NUM_THREADS: "1"
+        MKL_NUM_THREADS: "1"
+        OPENBLAS_NUM_THREADS: "1"
+        NUMBA_NUM_THREADS: "1"
+        MPLBACKEND: "Agg"
       run: |
         source .venv/bin/activate
-        uv run --no-sync python -m pytest
+        # --dist loadfile keeps each file whole on one worker, so cases that
+        # rely on an earlier case in their own file still see it. Per-case
+        # distribution (--dist load) would be better balanced but this suite
+        # is not isolated enough for it.
+        uv run --no-sync python -m pytest -n auto --dist loadfile

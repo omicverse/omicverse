@@ -117,6 +117,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Independent optional Rust radiomics package; imported only on API access.
+# Enable only after ov-radiomics is publicly installable from the package registry.
+# radiomics = ["ov-radiomics>=0.1.0,<0.2"]
 # Optional moscot backend (roadmap #989).
 moscot = ["moscot>=0.5.2,<0.6"]
 
@@ -294,6 +297,7 @@ jarvis = [
 tests = [
   "pytest>=7.0",
   "pytest-asyncio>=0.23",
+  "pytest-xdist>=3",
   "pymclustR>=0.2.1",
   "python-telegram-bot>=21.3",
   "discord.py>=2.5",
@@ -309,6 +313,9 @@ tests = [
   "scikit-bio>=0.6",
   "ete3",
   "pydeseq2>=0.4.1",
+  # ov.radiology tests read synthetic DICOM series (importorskip otherwise
+  # skips tests/radiology silently).
+  "pydicom>=2.4",
   # ov.protein test dependencies — the standalone proteomics backends
   # exercised by tests/test_protein.py.
   "pyimputelcmd>=0.1.1",
