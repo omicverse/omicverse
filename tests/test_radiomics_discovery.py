@@ -55,6 +55,24 @@ def test_imaging_tasks_are_searchable_without_imaging_imports(tmp_path):
     assert not result.returncode, result.stderr + result.stdout[-2000:]
 
 
+def test_search_in_a_redirected_windows_console():
+    import inspect
+    import io
+    from contextlib import redirect_stdout
+
+    import omicverse as ov
+
+    buffer = io.BytesIO()
+    with io.TextIOWrapper(buffer, encoding="gbk", errors="strict") as stream:
+        with redirect_stdout(stream):
+            match = ov.find_function("影像组学", verbose=True)
+        stream.flush()
+        output = buffer.getvalue().decode("gbk")
+        assert stream.errors == "strict" and stream.encoding == "gbk"
+    assert inspect.unwrap(match) is inspect.unwrap(ov.radiomics.tasks.image_features)
+    assert "image_features" in output
+
+
 def test_tasks_forward_named_arguments(monkeypatch):
     from types import SimpleNamespace
 
