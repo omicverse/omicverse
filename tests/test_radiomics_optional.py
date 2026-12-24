@@ -55,7 +55,7 @@ def test_plain_import_needs_only_standard_library(tmp_path):
         """
     )
     result = subprocess.run(
-        [sys.executable, "-S", "-c", code, str(ROOT)],
+        [sys.executable, "-I", "-S", "-c", code, str(ROOT)],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -83,7 +83,7 @@ def test_real_missing_backend_in_standard_library_process(tmp_path):
         """
     )
     result = subprocess.run(
-        [sys.executable, "-S", "-c", code, str(ROOT)],
+        [sys.executable, "-I", "-S", "-c", code, str(ROOT)],
         cwd=tmp_path,
         capture_output=True,
         text=True,

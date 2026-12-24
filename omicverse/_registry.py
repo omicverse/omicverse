@@ -1103,6 +1103,8 @@ def _hydrate_registry_for_export() -> None:
         "omicverse.tl",
         "omicverse.es",
         "omicverse.micro",
+        # Only the lightweight task signatures. Each callable resolves its own backend.
+        "omicverse.radiomics.tasks",
         # ov.flow lands with the flow-cytometry branch; the loop below tolerates
         # a missing module, so listing it here keeps it discoverable on merge.
         "omicverse.flow",
