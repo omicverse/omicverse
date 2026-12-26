@@ -61,12 +61,12 @@ def _null_ctx():
 
 
 @contextlib.contextmanager
-def _tree_object(adata: "ad.AnnData"):
-    """Context manager that parses ``adata.uns['tree']`` (newick string)
+def _tree_object(adata: "ad.AnnData", tree_key: str = "tree"):
+    """Context manager that parses ``adata.uns[tree_key]`` (newick string)
     into a ``skbio.tree.TreeNode``. scikit-bio's phylogenetic metrics want
     a TreeNode object (not a file path).
     """
-    tree = adata.uns.get("tree") if hasattr(adata, "uns") else None
+    tree = adata.uns.get(tree_key) if hasattr(adata, "uns") else None
     if not tree:
         yield None
         return
@@ -172,7 +172,7 @@ class Alpha:
         # Wrap all metric calls that need the phylogenetic tree in a single
         # context so the temp newick file is reliably deleted on exit.
         need_tree = any(m == "faith_pd" for m in metrics)
-        with _tree_object(self.adata) if need_tree else _null_ctx() as tree_file:
+        with _tree_object(self.adata, tree_key) if need_tree else _null_ctx() as tree_file:
             for m in metrics:
                 if m == "faith_pd":
                     if not tree_file:
@@ -367,7 +367,7 @@ class Beta:
         ids = list(self.adata.obs_names)
         # scikit-bio >=0.6 renamed `otu_ids` → `taxa`
         taxa = list(self.adata.var_names)
-        with _tree_object(self.adata) as tf:
+        with _tree_object(self.adata, tree_key) as tf:
             dm_skbio = beta_diversity(
                 metric, counts, ids=ids, taxa=taxa,
                 tree=tf, validate=True,
