@@ -8,6 +8,17 @@ Start with a synthetic image and its region of interest::
     print(len(cohort.features))
     print(ov.radiomics.recipes.catalog())
 
+Find a research task using English or Chinese even before installing the
+external imaging backend::
+
+    measure = ov.find_function("影像组学")
+    cohort = measure(sample)
+    view = cohort.to_anndata()
+    ov.report.from_anndata(view, output="radiomics.html")
+
+An imaging AnnData view is sample-by-feature. Reading that view back through
+Radiomics.from_anndata requires the cohort API of ov-radiomics 0.1.1 or later.
+
 The external package owns all computations and optional imaging dependencies.
 """
 
@@ -53,7 +64,17 @@ _EXPORTS = (
     "load_model",
     "evaluate",
     "interop",
+    "read_study",
+    "train_models",
+    "plot_lasso_path",
+    "plot_lasso_cv",
+    "pathology",
+    "clinical",
+    "dicom",
 )
+
+# These modules are absent from earlier 0.1.0 development wheels.
+_STUDY_API = {"doctor", "read", "settings", "tl", "errors"}
 __all__ = list(_EXPORTS)
 
 _INSTALL = (
@@ -92,7 +113,9 @@ def _load() -> ModuleType:
 
 
 def __getattr__(name: str) -> Any:
-    if name not in _EXPORTS:
+    if name == "tasks":
+        return import_module(".tasks", __name__)
+    if name not in _EXPORTS and name not in _STUDY_API:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     backend = _load()
     try:
@@ -105,4 +128,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> List[str]:
-    return sorted(set(globals()) | set(_EXPORTS))
+    return sorted(set(globals()) | set(_EXPORTS) | _STUDY_API | {"tasks"})
