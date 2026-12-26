@@ -20,6 +20,8 @@ Submodules
 - :mod:`ov.epi.single`    single-cell ATAC/Hi-C specifics (macs3, pseudobulk, scHiCluster)
 - :mod:`ov.epi.bulk`      bulk ATAC/ChIP/Hi-C specifics (bigwig engine, motif enrichment)
 - :mod:`ov.epi.upstream`  FASTQ→BAM→bigwig/pairs→cool pipelines (CLI-driven)
+- :mod:`ov.epi.hic`       bulk Hi-C — pairs, cooler, balancing, contact diagnostics
+- :mod:`ov.epi.sc_hic`    single-cell Hi-C — scool loading, scHiCluster imputation, embedding
 - :mod:`ov.epi.utils`     genome accessors and region operations
 
 Quick start (single-cell ATAC, fully reproducible on CPU)::
@@ -46,7 +48,7 @@ Quick start (single-cell ATAC, fully reproducible on CPU)::
 
 from __future__ import annotations
 
-from . import pp, tl, pl, io, datasets, data, single, bulk, upstream, utils
+from . import pp, tl, pl, io, datasets, data, single, bulk, upstream, utils, hic, sc_hic
 from ._utils import import_epione
 
 
@@ -71,5 +73,5 @@ def check_epione(verbose: bool = True):
 
 __all__ = [
     "pp", "tl", "pl", "io", "datasets", "data",
-    "single", "bulk", "upstream", "utils", "check_epione",
+    "single", "bulk", "upstream", "utils", "hic", "sc_hic", "check_epione",
 ]
