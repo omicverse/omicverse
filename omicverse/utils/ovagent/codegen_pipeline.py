@@ -311,11 +311,50 @@ class CodegenPipeline:
                 continue
             try:
                 ast.parse(normalized)
-                return normalized
             except SyntaxError:
                 continue
+            if not self._request_is_mostly_code(trimmed, normalized):
+                # A task description that happens to contain an example is not
+                # a request to run that example. See the docstring below.
+                continue
+            return normalized
 
         return None
+
+    #: Below this share of the request, extracted code is an illustration
+    #: inside prose rather than the thing the user wants executed. A pasted
+    #: snippet with a line of framing ("run this:") sits well above it; a
+    #: fenced example inside a page of instructions sits far below.
+    _DIRECT_CODE_MIN_SHARE = 0.5
+
+    def _request_is_mostly_code(self, request: str, code: str) -> bool:
+        """Is *request* a pasted program, or prose that mentions one?
+
+        `gather_code_candidates` was written to pull code out of a **model
+        reply**, where any fenced block is the answer. Reused to classify a
+        **user request**, it says yes to any document containing one parseable
+        snippet — so a Markdown brief with an example, or the word "from" in a
+        sentence, is executed verbatim and the model is never called. The run
+        then fails on whatever path the example mentioned, having made no LLM
+        request and no tool call.
+
+        Measured on a 49-task benchmark whose instructions are Markdown: every
+        one of the 49 triggered, all of them on the code fence and on "from ",
+        21 of them additionally on "adata".
+
+        The discriminator is proportion. When someone pastes code to be run,
+        the code *is* the request; when they describe a task, it is a fraction
+        of it.
+        """
+        request_len = len(" ".join((request or "").split()))
+        code_len = len(" ".join((code or "").split()))
+        if not request_len:
+            return False
+        if self._ctx.provider == "python":
+            # An explicit python provider means the caller has already said
+            # the payload is code.
+            return True
+        return (code_len / request_len) >= self._DIRECT_CODE_MIN_SHARE
 
     # ------------------------------------------------------------------
     # Code-only mode helpers
