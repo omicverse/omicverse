@@ -30,14 +30,28 @@ def convert_gff_to_gtf(*args, **kwargs):
     return epione_module("io").convert_gff_to_gtf(*args, **kwargs)
 
 
-def get_gene_annotation(genome, **kwargs):
+def get_gene_annotation(genome_or_path=None, genome=None, **kwargs):
     r"""Parse a :class:`~epione.core.genome.Genome` into a per-gene TSS DataFrame.
 
-    Wraps :func:`epione.io.get_gene_annotation`. The returned frame
+    Wraps :func:`epione.io.get_gene_annotation`, whose first parameter is
+    ``genome_or_path``; ``genome`` is kept as a deprecated alias because this
+    wrapper used to name it that, and a keyword call written against epione's
+    own documentation would otherwise fail. The returned frame
     (chrom/start/end/strand, one row per gene) is the input expected by
     :func:`ov.epi.pp.tsse` and :func:`ov.epi.tl.add_gene_score_matrix`.
     """
-    return epione_module("io").get_gene_annotation(genome, **kwargs)
+    if genome_or_path is None:
+        if genome is None:
+            raise TypeError(
+                "get_gene_annotation() missing required argument 'genome_or_path'"
+            )
+        genome_or_path = genome
+    elif genome is not None:
+        raise TypeError(
+            "get_gene_annotation() got both 'genome_or_path' and the deprecated "
+            "alias 'genome'; pass only 'genome_or_path'"
+        )
+    return epione_module("io").get_gene_annotation(genome_or_path, **kwargs)
 
 
 def merge_peaks(*args, **kwargs):
