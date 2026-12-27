@@ -90,9 +90,16 @@ def _calc_term_stats(query: set, gene_sets: Dict[str, List[str]], background):
         if x < 1:
             continue
         m = len(category)
+        neither = bg - (m + k - x)
+        if neither < 0:
+            raise ValueError(
+                f"background size {bg} is too small for term {s!r}: "
+                f"the query and term together contain {m + k - x} distinct genes. "
+                "Provide a larger background size or an explicit set of background genes."
+            )
         pval = hypergeom.sf(x - 1, bg, m, k)
-        # Haldane-Anscombe correction (gseapy issue #132)
-        ratio = ((x + 0.5) * (bg - m + 0.5)) / ((m + 0.5) * (k - x + 0.5))
+        # Haldane-Anscombe correction for the 2x2 table (gseapy issue #237)
+        ratio = ((x + 0.5) * (neither + 0.5)) / ((m - x + 0.5) * (k - x + 0.5))
         terms.append(s)
         pvals.append(pval)
         oddr.append(ratio)
@@ -167,7 +174,8 @@ def enrichr(
         Used only when a library *name* must be resolved/normalised.
     background
         Background universe: ``None`` (gene-set union), an int, a list/set of
-        genes, or a path to a gene file. BioMart dataset names are not queried
+        genes, or a path to a gene file. An integer must cover the union of
+        the query and each tested term. BioMart dataset names are not queried
         (offline) — they fall back to the gene-set union.
     cutoff
         FDR ``alpha`` used for the BH correction reporting (kept for
