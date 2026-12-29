@@ -147,7 +147,7 @@ class CellOntologyMapper:
         else:
             print("?  Initialized empty mapper, please use load_embeddings() or create_ontology_resources()")
     
-    def setup_llm_expansion(self, api_type="openai", api_key=None, model="gpt-3.5-turbo", 
+    def setup_llm_expansion(self, api_type="openai", api_key=None, model=None,
                            base_url=None, cache_file="abbreviation_cache.json", 
                            tissue_context=None, species="human", study_context=None,
                            extra_params=None):
@@ -161,7 +161,7 @@ class CellOntologyMapper:
         api_key : str, optional
             🔐 API key
         model : str
-            🧠 Model name
+            🧠 Model name. OpenAI defaults to gpt-5.6-terra. Set the model explicitly for other providers.
         base_url : str, optional
             🌐 Custom API base URL (required for custom_openai and some domestic models)
         cache_file : str
@@ -175,6 +175,8 @@ class CellOntologyMapper:
         extra_params : dict, optional
             🔧 Additional parameters for specific APIs
         """
+        if model is None:
+            model = "gpt-5.6-terra" if api_type == "openai" else "gpt-3.5-turbo"
         self.llm_config = {
             'api_type': api_type,
             'api_key': api_key,
@@ -541,6 +543,27 @@ class CellOntologyMapper:
         
         return correct / total
     
+    def _chat_content(self, prompt, limit):
+        """Build one Chat Completions request for expansion and both selectors."""
+        config = self.llm_config
+        model = config["model"]
+        params = dict(config.get("extra_params") or {})
+        modern = config["api_type"] == "openai" and model.startswith("gpt-5")
+        if modern:
+            # The completion budget includes reasoning tokens.
+            if model.startswith("gpt-5.6-terra"):
+                params.setdefault("reasoning_effort", "none")
+            limit = params.pop("max_tokens", limit)
+            params.setdefault("max_completion_tokens", limit)
+        else:
+            params.setdefault("temperature", 0.1)
+            if "max_completion_tokens" not in params:
+                params.setdefault("max_tokens", limit)
+        response = self.llm_client.chat.completions.create(
+            model=model, messages=[{"role": "user", "content": prompt}], **params
+        )
+        return response.choices[0].message.content
+
     def _call_llm_for_expansion(self, cell_name):
         """🤖 Call LLM for abbreviation expansion"""
         if self.llm_client is None:
@@ -597,14 +620,7 @@ Cell type abbreviation: {cell_name}"""
         try:
             if api_type in ["openai", "custom_openai", "doubao"]:
                 # OpenAI API and compatible APIs
-                response = self.llm_client.chat.completions.create(
-                    model=self.llm_config['model'],
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
-                    max_tokens=300,
-                    **self.llm_config.get('extra_params', {})
-                )
-                content = response.choices[0].message.content
+                content = self._chat_content(prompt, 300)
                 
             elif api_type == "anthropic":
                 response = self.llm_client.messages.create(
@@ -1591,14 +1607,7 @@ Please provide only the JSON response."""
         try:
             if api_type in ["openai", "custom_openai", "doubao"]:
                 # OpenAI API and compatible APIs
-                response = self.llm_client.chat.completions.create(
-                    model=self.llm_config['model'],
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
-                    max_tokens=400,
-                    **self.llm_config.get('extra_params', {})
-                )
-                content = response.choices[0].message.content
+                content = self._chat_content(prompt, 400)
                 
             elif api_type == "anthropic":
                 response = self.llm_client.messages.create(
@@ -3316,14 +3325,7 @@ Please provide only the JSON response."""
         try:
             if api_type in ["openai", "custom_openai", "doubao"]:
                 # OpenAI API and compatible APIs
-                response = self.llm_client.chat.completions.create(
-                    model=self.llm_config['model'],
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1,
-                    max_tokens=400,
-                    **self.llm_config.get('extra_params', {})
-                )
-                content = response.choices[0].message.content
+                content = self._chat_content(prompt, 400)
                 
             elif api_type == "anthropic":
                 response = self.llm_client.messages.create(
