@@ -22,6 +22,7 @@ _FALLBACK_PROVIDER_ENV_VARS: Dict[str, Tuple[str, ...]] = {
     "moonshot": ("MOONSHOT_API_KEY",),
     "minimax": ("MINIMAX_API_KEY",),
     "together": ("TOGETHER_API_KEY",),
+    "trustedrouter": ("TRUSTEDROUTER_API_KEY",),
     "xai": ("XAI_API_KEY",),
     "qianfan": ("QIANFAN_API_KEY",),
     "xiaomi": ("XIAOMI_API_KEY",),
@@ -41,6 +42,7 @@ _FALLBACK_PROVIDER_BASE_URLS: Dict[str, str] = {
     "moonshot": "https://api.moonshot.cn/v1",
     "minimax": "https://api.minimax.chat/v1",
     "together": "https://api.together.xyz/v1",
+    "trustedrouter": "https://api.trustedrouter.com/v1",
     "xai": "https://api.x.ai/v1",
     "qianfan": "https://qianfan.baidubce.com/v2",
     "xiaomi": "https://api.xiaomimimo.com/anthropic",
@@ -59,6 +61,7 @@ _FALLBACK_PROVIDER_PREFIXES: Dict[str, Tuple[str, ...]] = {
     "moonshot": ("moonshot/", "kimi-", "moonshot-"),
     "minimax": ("minimax/",),
     "together": ("together/",),
+    "trustedrouter": ("trustedrouter/",),
     "xai": ("xai/", "grok/", "grok-"),
     "qianfan": ("qianfan/",),
     "xiaomi": ("xiaomi/",),
@@ -118,6 +121,13 @@ _FALLBACK_PROVIDER_MODELS: Dict[str, Dict[str, str]] = {
         "together/deepseek-ai/DeepSeek-V3.1": "DeepSeek V3.1 (Together)",
         "together/deepseek-ai/DeepSeek-R1": "DeepSeek R1 (Together)",
     },
+    "trustedrouter": {
+        "trustedrouter/confidential": "Confidential route (TrustedRouter)",
+        "trustedrouter/z-ai/glm-5.3": "GLM 5.3 (TrustedRouter)",
+        "trustedrouter/deepseek/deepseek-v4.1-flash": "DeepSeek V4.1 Flash (TrustedRouter)",
+        "trustedrouter/moonshotai/kimi-k3.1-pro": "Kimi K3.1 Pro (TrustedRouter)",
+        "trustedrouter/openai/gpt-oss-120b": "GPT-OSS 120B (TrustedRouter)",
+    },
     "xai": {
         "xai/grok-2": "Grok 2",
         "xai/grok-beta": "Grok Beta",
@@ -153,6 +163,7 @@ _CHAT_PROVIDER_ORDER: Tuple[str, ...] = (
     "moonshot",
     "minimax",
     "together",
+    "trustedrouter",
     "deepseek",
     "qianfan",
     "xiaomi",
@@ -174,6 +185,7 @@ _FALLBACK_PROVIDER_DISPLAY_NAMES: Dict[str, str] = {
     "moonshot": "Moonshot",
     "minimax": "MiniMax",
     "together": "Together AI",
+    "trustedrouter": "TrustedRouter",
     "xai": "Grok",
     "qianfan": "Qianfan",
     "xiaomi": "Xiaomi MiMo",
@@ -541,6 +553,16 @@ def _discover_ollama_models(base_url: Optional[str], *, timeout_seconds: float) 
     return models
 
 
+def _namespace_trustedrouter_models(models: Dict[str, str]) -> Dict[str, str]:
+    """Prefix live ids so they route back here, with the bundled choices first."""
+    prefix = "trustedrouter/"
+    namespaced = [mid if mid.startswith(prefix) else f"{prefix}{mid}" for mid in models]
+    bundled = provider_models("trustedrouter")
+    ordered = [mid for mid in bundled if mid in namespaced]
+    ordered += [mid for mid in namespaced if mid not in bundled]
+    return {mid: bundled.get(mid, mid) for mid in ordered}
+
+
 def discover_provider_models(
     provider_name: str,
     *,
@@ -568,12 +590,15 @@ def discover_provider_models(
     if provider_name == "openai" and "chatgpt.com/backend-api" in base_url:
         return {}
 
-    return _discover_openai_compatible_models(
+    models = _discover_openai_compatible_models(
         base_url,
         api_key=resolved_key,
         provider_name=provider_name,
         timeout_seconds=timeout_seconds,
     )
+    if provider_name == "trustedrouter" and models:
+        return _namespace_trustedrouter_models(models)
+    return models
 
 
 def iter_supported_model_catalog() -> Iterator[Tuple[str, str, Dict[str, str]]]:
