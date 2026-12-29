@@ -183,3 +183,26 @@ def test_get_cluster_celltype_malformed_response(monkeypatch):
     )
     assert result["0"] == "myeloid"
 
+
+
+@pytest.mark.parametrize("options, expected", [
+    ({}, "gpt-5.6-terra"),
+    ({"model": "my-deployment"}, "my-deployment"),
+    ({"provider": "qwen", "model": "qwen-plus"}, "qwen-plus"),
+])
+def test_vote_chat_model(monkeypatch, options, expected):
+    import anndata as ad
+    import omicverse.single._cellvote as cvmod
+    from unittest.mock import Mock
+
+    post = Mock()
+    post.return_value.status_code = 200
+    post.return_value.json.return_value = {"choices": [{"message": {"content": "T cell"}}]}
+    monkeypatch.setattr(cvmod.requests, "post", post)
+    monkeypatch.setenv("AGI_API_KEY", "test")
+    adata = ad.AnnData(obs=pd.DataFrame({"cluster": ["0"], "label": ["B cell"]}, index=["c1"]))
+    result = cvmod.CellVote(adata).vote(
+        clusters_key="cluster", cluster_markers={"0": ["CD3D"]}, celltype_keys=["label"], **options
+    )
+    assert result == {"0": "t cell"}
+    assert post.call_args.kwargs["json"]["model"] == expected
