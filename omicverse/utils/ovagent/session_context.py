@@ -61,13 +61,27 @@ class SessionService:
     def refresh_runtime_working_directory(self) -> str:
         """Keep runtime cwd aligned with the active worktree / filesystem context."""
         session_id = self.get_runtime_session_id()
+        fs_ctx = getattr(self._ctx, "_filesystem_context", None)
+
+        # The filesystem context is authoritative when it has one: it is the
+        # workspace the caller configured. Returning the stored value first
+        # made the *first* call decide forever — whatever the process cwd
+        # happened to be when the agent was built. A caller that constructs the
+        # agent and then enters its workspace gets every Bash call refused with
+        # "cwd rejected: ... is outside allowed workspace roots", naming the
+        # directory the process started in, and the only workaround is to chdir
+        # before construction, which is not a thing an API should require.
+        if fs_ctx is not None:
+            workspace = getattr(fs_ctx, "workspace_dir", None)
+            if workspace is not None:
+                current = str(workspace)
+                runtime_state.set_working_directory(session_id, current)
+                return current
+
         cwd = runtime_state.get_working_directory(session_id)
         if cwd:
             return cwd
         current = os.getcwd()
-        fs_ctx = getattr(self._ctx, "_filesystem_context", None)
-        if fs_ctx is not None:
-            current = str(fs_ctx.workspace_dir)
         runtime_state.set_working_directory(session_id, current)
         return current
 

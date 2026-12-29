@@ -7,7 +7,8 @@ import time
 import requests
 import os
 import pandas as pd
-from ._genomics import read_gtf,Gtf
+# _genomics pulls networkx and statsmodels; it is needed by two functions in
+# this module, so it is imported where it is used rather than at module load.
 import anndata
 import numpy as np
 from typing import Callable, List, Mapping, Optional,Dict
@@ -722,6 +723,7 @@ def get_gene_annotation(
     if gtf_by is None:
         raise ValueError("Missing required argument `gtf_by`!")
     var_by = adata.var_names if var_by is None else adata.var[var_by]
+    from ._genomics import read_gtf, Gtf
     gtf = read_gtf(gtf).query("feature == 'gene'").split_attribute()
     if by_func:
         by_func = np.vectorize(by_func)

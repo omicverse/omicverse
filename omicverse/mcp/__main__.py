@@ -46,7 +46,7 @@ def _preflight_transport_dependencies() -> None:
                 f"Error: could not start the OmicVerse MCP server.\n"
                 f"  {exc}\n\n"
                 f"Install the streamable-http extras with:\n"
-                f"  pip install mcp uvicorn starlette\n",
+                f"  pip install 'mcp>=1.0,<2.0' uvicorn starlette\n",
                 file=sys.stderr,
             )
             raise SystemExit(1)

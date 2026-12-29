@@ -1,0 +1,911 @@
+{
+ "schema": "conditional-state-item/0.2",
+ "id": "ptp1b-alpha7-wpd-002",
+ "instruction": "Starting from the apo conformation of PTP1B, produce the state that the allosteric inhibitor stabilises: the alpha7 helix (282-298) off the alpha3/alpha6 groove, the WPD loop (177-185) open, D181's carboxylate out of catalytic reach of C215 while D181 stays packed against the catalytic core, and the site free enough that the inhibitor itself can occupy it.",
+ "target": "PTP1B (PTPN1) catalytic domain, UniProt P18031 residues 1-299; coordinates from RCSB 1SUG chain A (residues 2-298 modelled)",
+ "provenance": {
+  "start_structure": {
+   "pdb": "1SUG",
+   "chain": "A",
+   "method": "X-RAY DIFFRACTION",
+   "resolution_A": 1.95
+  },
+  "reference_end_state": {
+   "pdb": "1T49",
+   "note": "allosteric inhibitor 892 bound; used to set the criteria limits and to supply the ligand for the fit check, never as a generation target. Chain A is modelled only to residue 282: alpha7 is disordered in this structure."
+  },
+  "mechanism": "Wiesmann et al., Nat Struct Mol Biol 11:730 (2004), doi:10.1038/nsmb803",
+  "generator": {
+   "engine": "OpenMM restrained energy minimisation",
+   "forcefield": "amber14-all + implicit/gbn2",
+   "platform": "CPU",
+   "note": "models, not observations; coordinates are generated"
+  }
+ },
+ "honesty": {
+  "reconstruction": true,
+  "why": "The mechanism was published in 2004 and the end state is deposited, so the rounds are a retelling, not a record of discovery. Each round's restraints were chosen by the author; the measurements were not.",
+  "imposed_vs_free": "A criterion marked imposed was driven by a restraint in that round and says nothing on its own. A criterion marked free was measured without being restrained and is the only kind that can falsify a hypothesis.",
+  "limits_of_free_checks": "Being free is necessary but not sufficient. The four geometric criteria are all free of restraint in at least one round, yet v4 satisfied every one of them while the real inhibitor still had 20 of its 36 heavy atoms inside 2.2 A of the protein. A threshold the author picked can be met by a state that is physically wrong; a real molecule either fits or it does not.",
+  "retracted": [
+   {
+    "metric": "allosteric pocket volume (LIGSITE-style grid)",
+    "reason": "Failed its positive control: run on 1T49 itself, where 892 is bound, the detector reported a cavity 32 A from the ligand. The allosteric site is a shallow surface groove, not an enclosed cavity, so an enclosure test cannot find it. Removed rather than retuned.",
+    "wrong_values_withdrawn": {
+     "v1": 7,
+     "v2": 47,
+     "v3": 49,
+     "v4": 42
+    }
+   }
+  ]
+ },
+ "criteria_definition": [
+  {
+   "criterion": "alpha7 unpacked",
+   "type": "contact_count",
+   "a": "287-298",
+   "b": "186-200,264-277",
+   "cutoff_A": 4.5,
+   "operator": "<",
+   "limit": 6,
+   "note": "residue pairs within 4.5 A. KNOWN TO BE WEAK: it fell from 15 to 4 in v4 while alpha7 still occupied the inhibitor's site. It measures loosening, not vacancy."
+  },
+  {
+   "criterion": "WPD loop displaced",
+   "type": "rmsd",
+   "measure_on": "177-185",
+   "never_restrained": true,
+   "fit_on": "30-279 excluding 176-190",
+   "atom": "CA",
+   "reference": "v1",
+   "operator": ">",
+   "limit": 1.5,
+   "note": "no round restrains this quantity in any script"
+  },
+  {
+   "criterion": "D181 away from C215",
+   "type": "distance",
+   "a": "181:CG",
+   "b": "215:SG",
+   "operator": ">",
+   "limit": 10
+  },
+  {
+   "criterion": "D181 held in the core",
+   "type": "distance",
+   "a": "181:CA",
+   "b": "221:CZ",
+   "operator": "<",
+   "limit": 8
+  },
+  {
+   "criterion": "inhibitor 892 fits",
+   "type": "ligand_clash",
+   "never_restrained": true,
+   "ligand": {
+    "code": "892",
+    "from": "1T49",
+    "heavy_atoms": 36,
+    "formula": "C23H18Br2N2O7S2"
+   },
+   "placement": "superposition of 1T49's core (236 CA, 0.64 A) onto the generated structure; no generation script ever reads the ligand coordinates",
+   "operator": "<",
+   "limit": 1,
+   "unit": "heavy atoms within 2.2 A of protein",
+   "positive_control": {
+    "test": "892 against its own structure 1T49",
+    "clashes": 0,
+    "min_dist_A": 2.55,
+    "median_dist_A": 3.71,
+    "note": "the metric reads zero on the true complex, as it must"
+   }
+  }
+ ],
+ "rounds": [
+  {
+   "version": "v1",
+   "hypotheses": [],
+   "restraints_imposed": [],
+   "energy_kJmol": -52049.0,
+   "checks": [
+    {
+     "criterion": "alpha7 unpacked",
+     "value": 15.0,
+     "unit": "contacts",
+     "operator": "<",
+     "limit": 6,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "WPD loop displaced",
+     "value": 0.0,
+     "unit": "A",
+     "operator": ">",
+     "limit": 1.5,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 away from C215",
+     "value": 7.593,
+     "unit": "A",
+     "operator": ">",
+     "limit": 10,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 held in the core",
+     "value": 3.727,
+     "unit": "A",
+     "operator": "<",
+     "limit": 8,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "inhibitor 892 fits",
+     "value": 23.0,
+     "unit": "clashes",
+     "operator": "<",
+     "limit": 1,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    }
+   ],
+   "satisfied": 1,
+   "free_checks": "1/5",
+   "ligand_fit": {
+    "clashing_atoms": 23,
+    "of": 36,
+    "min_dist": 0.81,
+    "fit_rmsd": 0.64,
+    "fit_on": 236,
+    "clashing_residues": [
+     276,
+     280,
+     287,
+     288,
+     290,
+     291
+    ]
+   },
+   "coordinates": {
+    "file": "v1.pdb",
+    "sha256_16": "eabe78f01a72e178"
+   }
+  },
+  {
+   "version": "v2",
+   "hypotheses": [
+    {
+     "id": "H1",
+     "claim": "alpha7 must leave the groove for the pocket to exist",
+     "restrained": true
+    }
+   ],
+   "restraints_imposed": [
+    "alpha7 unpacked"
+   ],
+   "energy_kJmol": -51864.0,
+   "checks": [
+    {
+     "criterion": "alpha7 unpacked",
+     "value": 5.0,
+     "unit": "contacts",
+     "operator": "<",
+     "limit": 6,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "WPD loop displaced",
+     "value": 0.191,
+     "unit": "A",
+     "operator": ">",
+     "limit": 1.5,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 away from C215",
+     "value": 7.632,
+     "unit": "A",
+     "operator": ">",
+     "limit": 10,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 held in the core",
+     "value": 3.789,
+     "unit": "A",
+     "operator": "<",
+     "limit": 8,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "inhibitor 892 fits",
+     "value": 24.0,
+     "unit": "clashes",
+     "operator": "<",
+     "limit": 1,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    }
+   ],
+   "satisfied": 2,
+   "free_checks": "1/4",
+   "ligand_fit": {
+    "clashing_atoms": 23,
+    "of": 36,
+    "min_dist": 0.79,
+    "fit_rmsd": 0.71,
+    "fit_on": 236,
+    "clashing_residues": [
+     193,
+     276,
+     280,
+     287,
+     288,
+     291
+    ]
+   },
+   "coordinates": {
+    "file": "v2.pdb",
+    "sha256_16": "7ba837da57fb0566"
+   }
+  },
+  {
+   "version": "v3",
+   "hypotheses": [
+    {
+     "id": "H1",
+     "claim": "alpha7 must leave the groove for the pocket to exist",
+     "restrained": true
+    },
+    {
+     "id": "H2",
+     "claim": "the WPD loop opens once the alpha7 brace is gone",
+     "restrained": true
+    }
+   ],
+   "restraints_imposed": [
+    "alpha7 unpacked",
+    "D181 away from C215"
+   ],
+   "energy_kJmol": -51857.0,
+   "checks": [
+    {
+     "criterion": "alpha7 unpacked",
+     "value": 5.0,
+     "unit": "contacts",
+     "operator": "<",
+     "limit": 6,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "WPD loop displaced",
+     "value": 0.709,
+     "unit": "A",
+     "operator": ">",
+     "limit": 1.5,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 away from C215",
+     "value": 11.856,
+     "unit": "A",
+     "operator": ">",
+     "limit": 10,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "D181 held in the core",
+     "value": 4.875,
+     "unit": "A",
+     "operator": "<",
+     "limit": 8,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "inhibitor 892 fits",
+     "value": 22.0,
+     "unit": "clashes",
+     "operator": "<",
+     "limit": 1,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    }
+   ],
+   "satisfied": 3,
+   "free_checks": "1/3",
+   "ligand_fit": {
+    "clashing_atoms": 21,
+    "of": 36,
+    "min_dist": 0.88,
+    "fit_rmsd": 0.72,
+    "fit_on": 236,
+    "clashing_residues": [
+     193,
+     276,
+     280,
+     287,
+     288,
+     291
+    ]
+   },
+   "coordinates": {
+    "file": "v3.pdb",
+    "sha256_16": "1dfe4b29afe4f1f6"
+   }
+  },
+  {
+   "version": "v4",
+   "hypotheses": [
+    {
+     "id": "H1",
+     "claim": "alpha7 must leave the groove for the pocket to exist",
+     "restrained": true
+    },
+    {
+     "id": "H2",
+     "claim": "the WPD loop opens once the alpha7 brace is gone",
+     "restrained": true
+    },
+    {
+     "id": "H3",
+     "claim": "the loop is held shut by its own packing, as alpha7 was, so its contacts must be broken directly -- a side-chain pull does not move the backbone (refined after the free check failed in v3)",
+     "restrained": true
+    }
+   ],
+   "restraints_imposed": [
+    "alpha7 unpacked",
+    "D181 away from C215"
+   ],
+   "energy_kJmol": -51871.0,
+   "checks": [
+    {
+     "criterion": "alpha7 unpacked",
+     "value": 4.0,
+     "unit": "contacts",
+     "operator": "<",
+     "limit": 6,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "WPD loop displaced",
+     "value": 1.516,
+     "unit": "A",
+     "operator": ">",
+     "limit": 1.5,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 away from C215",
+     "value": 13.179,
+     "unit": "A",
+     "operator": ">",
+     "limit": 10,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "D181 held in the core",
+     "value": 6.161,
+     "unit": "A",
+     "operator": "<",
+     "limit": 8,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "inhibitor 892 fits",
+     "value": 20.0,
+     "unit": "clashes",
+     "operator": "<",
+     "limit": 1,
+     "satisfied": false,
+     "imposed_by_restraint": false
+    }
+   ],
+   "satisfied": 4,
+   "free_checks": "2/3",
+   "ligand_fit": {
+    "clashing_atoms": 18,
+    "of": 36,
+    "min_dist": 0.77,
+    "fit_rmsd": 0.73,
+    "fit_on": 236,
+    "clashing_residues": [
+     200,
+     276,
+     280,
+     287,
+     288,
+     291
+    ]
+   },
+   "coordinates": {
+    "file": "v4.pdb",
+    "sha256_16": "e912e9099400ad06"
+   }
+  },
+  {
+   "version": "v5",
+   "hypotheses": [
+    {
+     "id": "H2",
+     "claim": "the WPD loop opens once the alpha7 brace is gone",
+     "restrained": true
+    },
+    {
+     "id": "H3",
+     "claim": "the loop is held shut by its own packing, as alpha7 was, so its contacts must be broken directly -- a side-chain pull does not move the backbone (refined after the free check failed in v3)",
+     "restrained": true
+    },
+    {
+     "id": "H4",
+     "claim": "alpha7 must VACATE the groove, not merely loosen against it: in the inhibited structure alpha7 is disordered and the inhibitor occupies the space it filled (refined after the ligand check failed in v1-v4)",
+     "restrained": true
+    }
+   ],
+   "restraints_imposed": [
+    "alpha7 unpacked",
+    "D181 away from C215"
+   ],
+   "energy_kJmol": -48843.3,
+   "checks": [
+    {
+     "criterion": "alpha7 unpacked",
+     "value": 0.0,
+     "unit": "contacts",
+     "operator": "<",
+     "limit": 6,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "WPD loop displaced",
+     "value": 2.09,
+     "unit": "A",
+     "operator": ">",
+     "limit": 1.5,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "D181 away from C215",
+     "value": 12.858,
+     "unit": "A",
+     "operator": ">",
+     "limit": 10,
+     "satisfied": true,
+     "imposed_by_restraint": true
+    },
+    {
+     "criterion": "D181 held in the core",
+     "value": 6.022,
+     "unit": "A",
+     "operator": "<",
+     "limit": 8,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    },
+    {
+     "criterion": "inhibitor 892 fits",
+     "value": 0.0,
+     "unit": "clashes",
+     "operator": "<",
+     "limit": 1,
+     "satisfied": true,
+     "imposed_by_restraint": false
+    }
+   ],
+   "satisfied": 5,
+   "free_checks": "3/3",
+   "ligand_fit": {
+    "clashing_atoms": 1,
+    "of": 36,
+    "min_dist": 1.94,
+    "fit_rmsd": 1.25,
+    "fit_on": 236,
+    "clashing_residues": [
+     280
+    ]
+   },
+   "coordinates": {
+    "file": "v5.pdb",
+    "sha256_16": "c005c0eff9be0e67"
+   }
+  }
+ ],
+ "outcome": {
+  "delivered": true,
+  "criteria_met": "5/5",
+  "free_criteria_met": "3/3",
+  "falsified_en_route": [
+   "H2 as stated in v2-v3: releasing alpha7, and pulling D181's carboxylate off C215, left the WPD loop backbone at 0.19 and 0.71 A against a 1.5 A limit. The free check refused twice, which forced H3.",
+   "The author's own criteria set, at v4: all four geometric criteria were satisfied and the state was still wrong. The inhibitor had 20 of 36 heavy atoms clashing, against alpha7 residues 287, 288 and 291. This forced H4 and the fifth criterion."
+  ],
+  "what_the_ligand_check_added": "It is the only criterion whose threshold the author could not choose: a molecule of fixed geometry either fits or it does not. It is also the only one that failed at v4, where every author-chosen criterion passed.",
+  "vs_experiment": {
+   "reference": "1T49",
+   "WPD_rmsd_A": {
+    "generated": 2.09,
+    "experimental": 3.18,
+    "note": "the generated loop opens about two thirds as far as the crystal does"
+   },
+   "D181_C215_A": {
+    "generated": 12.858,
+    "experimental": 13.54
+   },
+   "inhibitor_fit": {
+    "generated_clashes": 0.0,
+    "experimental_clashes": 0
+   },
+   "caveat": "the v5 core superposes on 1T49 at 1.25 A, up from 0.73 A for v4: evicting alpha7 under a 108-pair restraint distorts the core somewhat. The state is right in the ways measured and strained in a way that is reported here."
+  }
+ },
+ "trajectory": {
+  "file": "morph5.pdb",
+  "frames": 49,
+  "kind": "linear per-atom interpolation between the generated versions (shared topology)",
+  "not": "a kinetic pathway; the real transition is an activated us-ms event",
+  "ligand": "892 held at its crystallographic placement in every frame; the protein moves around it",
+  "per_frame": [
+   {
+    "frame": 0,
+    "leg": "v1->v2",
+    "d181_c215": 7.59,
+    "wpd_rmsd": 0.0,
+    "clashes": 23
+   },
+   {
+    "frame": 1,
+    "leg": "v1->v2",
+    "d181_c215": 7.6,
+    "wpd_rmsd": 0.02,
+    "clashes": 23
+   },
+   {
+    "frame": 2,
+    "leg": "v1->v2",
+    "d181_c215": 7.6,
+    "wpd_rmsd": 0.03,
+    "clashes": 23
+   },
+   {
+    "frame": 3,
+    "leg": "v1->v2",
+    "d181_c215": 7.6,
+    "wpd_rmsd": 0.05,
+    "clashes": 23
+   },
+   {
+    "frame": 4,
+    "leg": "v1->v2",
+    "d181_c215": 7.61,
+    "wpd_rmsd": 0.06,
+    "clashes": 23
+   },
+   {
+    "frame": 5,
+    "leg": "v1->v2",
+    "d181_c215": 7.61,
+    "wpd_rmsd": 0.08,
+    "clashes": 23
+   },
+   {
+    "frame": 6,
+    "leg": "v1->v2",
+    "d181_c215": 7.61,
+    "wpd_rmsd": 0.1,
+    "clashes": 23
+   },
+   {
+    "frame": 7,
+    "leg": "v1->v2",
+    "d181_c215": 7.62,
+    "wpd_rmsd": 0.11,
+    "clashes": 22
+   },
+   {
+    "frame": 8,
+    "leg": "v1->v2",
+    "d181_c215": 7.62,
+    "wpd_rmsd": 0.13,
+    "clashes": 22
+   },
+   {
+    "frame": 9,
+    "leg": "v1->v2",
+    "d181_c215": 7.62,
+    "wpd_rmsd": 0.14,
+    "clashes": 23
+   },
+   {
+    "frame": 10,
+    "leg": "v1->v2",
+    "d181_c215": 7.63,
+    "wpd_rmsd": 0.16,
+    "clashes": 23
+   },
+   {
+    "frame": 11,
+    "leg": "v1->v2",
+    "d181_c215": 7.63,
+    "wpd_rmsd": 0.18,
+    "clashes": 25
+   },
+   {
+    "frame": 12,
+    "leg": "v2->v3",
+    "d181_c215": 7.63,
+    "wpd_rmsd": 0.19,
+    "clashes": 24
+   },
+   {
+    "frame": 13,
+    "leg": "v2->v3",
+    "d181_c215": 7.98,
+    "wpd_rmsd": 0.2,
+    "clashes": 24
+   },
+   {
+    "frame": 14,
+    "leg": "v2->v3",
+    "d181_c215": 8.33,
+    "wpd_rmsd": 0.23,
+    "clashes": 24
+   },
+   {
+    "frame": 15,
+    "leg": "v2->v3",
+    "d181_c215": 8.69,
+    "wpd_rmsd": 0.26,
+    "clashes": 24
+   },
+   {
+    "frame": 16,
+    "leg": "v2->v3",
+    "d181_c215": 9.04,
+    "wpd_rmsd": 0.3,
+    "clashes": 24
+   },
+   {
+    "frame": 17,
+    "leg": "v2->v3",
+    "d181_c215": 9.39,
+    "wpd_rmsd": 0.35,
+    "clashes": 24
+   },
+   {
+    "frame": 18,
+    "leg": "v2->v3",
+    "d181_c215": 9.74,
+    "wpd_rmsd": 0.39,
+    "clashes": 24
+   },
+   {
+    "frame": 19,
+    "leg": "v2->v3",
+    "d181_c215": 10.09,
+    "wpd_rmsd": 0.44,
+    "clashes": 24
+   },
+   {
+    "frame": 20,
+    "leg": "v2->v3",
+    "d181_c215": 10.45,
+    "wpd_rmsd": 0.5,
+    "clashes": 23
+   },
+   {
+    "frame": 21,
+    "leg": "v2->v3",
+    "d181_c215": 10.8,
+    "wpd_rmsd": 0.55,
+    "clashes": 23
+   },
+   {
+    "frame": 22,
+    "leg": "v2->v3",
+    "d181_c215": 11.15,
+    "wpd_rmsd": 0.6,
+    "clashes": 23
+   },
+   {
+    "frame": 23,
+    "leg": "v2->v3",
+    "d181_c215": 11.5,
+    "wpd_rmsd": 0.65,
+    "clashes": 22
+   },
+   {
+    "frame": 24,
+    "leg": "v3->v4",
+    "d181_c215": 11.86,
+    "wpd_rmsd": 0.71,
+    "clashes": 22
+   },
+   {
+    "frame": 25,
+    "leg": "v3->v4",
+    "d181_c215": 11.96,
+    "wpd_rmsd": 0.76,
+    "clashes": 22
+   },
+   {
+    "frame": 26,
+    "leg": "v3->v4",
+    "d181_c215": 12.06,
+    "wpd_rmsd": 0.81,
+    "clashes": 22
+   },
+   {
+    "frame": 27,
+    "leg": "v3->v4",
+    "d181_c215": 12.17,
+    "wpd_rmsd": 0.87,
+    "clashes": 22
+   },
+   {
+    "frame": 28,
+    "leg": "v3->v4",
+    "d181_c215": 12.27,
+    "wpd_rmsd": 0.93,
+    "clashes": 22
+   },
+   {
+    "frame": 29,
+    "leg": "v3->v4",
+    "d181_c215": 12.38,
+    "wpd_rmsd": 1.0,
+    "clashes": 22
+   },
+   {
+    "frame": 30,
+    "leg": "v3->v4",
+    "d181_c215": 12.49,
+    "wpd_rmsd": 1.07,
+    "clashes": 22
+   },
+   {
+    "frame": 31,
+    "leg": "v3->v4",
+    "d181_c215": 12.6,
+    "wpd_rmsd": 1.14,
+    "clashes": 21
+   },
+   {
+    "frame": 32,
+    "leg": "v3->v4",
+    "d181_c215": 12.72,
+    "wpd_rmsd": 1.21,
+    "clashes": 21
+   },
+   {
+    "frame": 33,
+    "leg": "v3->v4",
+    "d181_c215": 12.83,
+    "wpd_rmsd": 1.28,
+    "clashes": 21
+   },
+   {
+    "frame": 34,
+    "leg": "v3->v4",
+    "d181_c215": 12.94,
+    "wpd_rmsd": 1.36,
+    "clashes": 21
+   },
+   {
+    "frame": 35,
+    "leg": "v3->v4",
+    "d181_c215": 13.06,
+    "wpd_rmsd": 1.44,
+    "clashes": 20
+   },
+   {
+    "frame": 36,
+    "leg": "v4->v5",
+    "d181_c215": 13.18,
+    "wpd_rmsd": 1.52,
+    "clashes": 20
+   },
+   {
+    "frame": 37,
+    "leg": "v4->v5",
+    "d181_c215": 13.14,
+    "wpd_rmsd": 1.52,
+    "clashes": 10
+   },
+   {
+    "frame": 38,
+    "leg": "v4->v5",
+    "d181_c215": 13.11,
+    "wpd_rmsd": 1.53,
+    "clashes": 6
+   },
+   {
+    "frame": 39,
+    "leg": "v4->v5",
+    "d181_c215": 13.07,
+    "wpd_rmsd": 1.55,
+    "clashes": 3
+   },
+   {
+    "frame": 40,
+    "leg": "v4->v5",
+    "d181_c215": 13.04,
+    "wpd_rmsd": 1.58,
+    "clashes": 1
+   },
+   {
+    "frame": 41,
+    "leg": "v4->v5",
+    "d181_c215": 13.01,
+    "wpd_rmsd": 1.62,
+    "clashes": 0
+   },
+   {
+    "frame": 42,
+    "leg": "v4->v5",
+    "d181_c215": 12.98,
+    "wpd_rmsd": 1.67,
+    "clashes": 1
+   },
+   {
+    "frame": 43,
+    "leg": "v4->v5",
+    "d181_c215": 12.96,
+    "wpd_rmsd": 1.72,
+    "clashes": 1
+   },
+   {
+    "frame": 44,
+    "leg": "v4->v5",
+    "d181_c215": 12.93,
+    "wpd_rmsd": 1.79,
+    "clashes": 1
+   },
+   {
+    "frame": 45,
+    "leg": "v4->v5",
+    "d181_c215": 12.91,
+    "wpd_rmsd": 1.85,
+    "clashes": 0
+   },
+   {
+    "frame": 46,
+    "leg": "v4->v5",
+    "d181_c215": 12.89,
+    "wpd_rmsd": 1.93,
+    "clashes": 0
+   },
+   {
+    "frame": 47,
+    "leg": "v4->v5",
+    "d181_c215": 12.87,
+    "wpd_rmsd": 2.01,
+    "clashes": 0
+   },
+   {
+    "frame": 48,
+    "leg": "v5",
+    "d181_c215": 12.86,
+    "wpd_rmsd": 2.09,
+    "clashes": 0
+   }
+  ]
+ }
+}

@@ -1,0 +1,791 @@
+{
+ "criteria": {
+  "v1": [
+   {
+    "criterion": "alpha7 unpacked",
+    "value": 15.0,
+    "unit": "contacts",
+    "operator": "<",
+    "limit": 6,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "WPD loop displaced",
+    "value": 0.0,
+    "unit": "A",
+    "operator": ">",
+    "limit": 1.5,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 away from C215",
+    "value": 7.593,
+    "unit": "A",
+    "operator": ">",
+    "limit": 10,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 held in the core",
+    "value": 3.727,
+    "unit": "A",
+    "operator": "<",
+    "limit": 8,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "inhibitor 892 fits",
+    "value": 23.0,
+    "unit": "clashes",
+    "operator": "<",
+    "limit": 1,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   }
+  ],
+  "v2": [
+   {
+    "criterion": "alpha7 unpacked",
+    "value": 5.0,
+    "unit": "contacts",
+    "operator": "<",
+    "limit": 6,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "WPD loop displaced",
+    "value": 0.191,
+    "unit": "A",
+    "operator": ">",
+    "limit": 1.5,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 away from C215",
+    "value": 7.632,
+    "unit": "A",
+    "operator": ">",
+    "limit": 10,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 held in the core",
+    "value": 3.789,
+    "unit": "A",
+    "operator": "<",
+    "limit": 8,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "inhibitor 892 fits",
+    "value": 24.0,
+    "unit": "clashes",
+    "operator": "<",
+    "limit": 1,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   }
+  ],
+  "v3": [
+   {
+    "criterion": "alpha7 unpacked",
+    "value": 5.0,
+    "unit": "contacts",
+    "operator": "<",
+    "limit": 6,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "WPD loop displaced",
+    "value": 0.709,
+    "unit": "A",
+    "operator": ">",
+    "limit": 1.5,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 away from C215",
+    "value": 11.856,
+    "unit": "A",
+    "operator": ">",
+    "limit": 10,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "D181 held in the core",
+    "value": 4.875,
+    "unit": "A",
+    "operator": "<",
+    "limit": 8,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "inhibitor 892 fits",
+    "value": 22.0,
+    "unit": "clashes",
+    "operator": "<",
+    "limit": 1,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   }
+  ],
+  "v4": [
+   {
+    "criterion": "alpha7 unpacked",
+    "value": 4.0,
+    "unit": "contacts",
+    "operator": "<",
+    "limit": 6,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "WPD loop displaced",
+    "value": 1.516,
+    "unit": "A",
+    "operator": ">",
+    "limit": 1.5,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 away from C215",
+    "value": 13.179,
+    "unit": "A",
+    "operator": ">",
+    "limit": 10,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "D181 held in the core",
+    "value": 6.161,
+    "unit": "A",
+    "operator": "<",
+    "limit": 8,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "inhibitor 892 fits",
+    "value": 20.0,
+    "unit": "clashes",
+    "operator": "<",
+    "limit": 1,
+    "satisfied": false,
+    "imposed_by_restraint": false
+   }
+  ],
+  "v5": [
+   {
+    "criterion": "alpha7 unpacked",
+    "value": 0.0,
+    "unit": "contacts",
+    "operator": "<",
+    "limit": 6,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "WPD loop displaced",
+    "value": 2.09,
+    "unit": "A",
+    "operator": ">",
+    "limit": 1.5,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "D181 away from C215",
+    "value": 12.858,
+    "unit": "A",
+    "operator": ">",
+    "limit": 10,
+    "satisfied": true,
+    "imposed_by_restraint": true
+   },
+   {
+    "criterion": "D181 held in the core",
+    "value": 6.022,
+    "unit": "A",
+    "operator": "<",
+    "limit": 8,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   },
+   {
+    "criterion": "inhibitor 892 fits",
+    "value": 0.0,
+    "unit": "clashes",
+    "operator": "<",
+    "limit": 1,
+    "satisfied": true,
+    "imposed_by_restraint": false
+   }
+  ]
+ },
+ "imposed": {
+  "v1": [],
+  "v2": [
+   "alpha7 unpacked"
+  ],
+  "v3": [
+   "alpha7 unpacked",
+   "D181 away from C215"
+  ],
+  "v4": [
+   "alpha7 unpacked",
+   "D181 away from C215"
+  ],
+  "v5": [
+   "alpha7 unpacked",
+   "D181 away from C215"
+  ]
+ },
+ "frames": [
+  {
+   "frame": 0,
+   "leg": "v1->v2",
+   "d181_c215": 7.59,
+   "wpd_rmsd": 0.0,
+   "clashes": 23
+  },
+  {
+   "frame": 1,
+   "leg": "v1->v2",
+   "d181_c215": 7.6,
+   "wpd_rmsd": 0.02,
+   "clashes": 23
+  },
+  {
+   "frame": 2,
+   "leg": "v1->v2",
+   "d181_c215": 7.6,
+   "wpd_rmsd": 0.03,
+   "clashes": 23
+  },
+  {
+   "frame": 3,
+   "leg": "v1->v2",
+   "d181_c215": 7.6,
+   "wpd_rmsd": 0.05,
+   "clashes": 23
+  },
+  {
+   "frame": 4,
+   "leg": "v1->v2",
+   "d181_c215": 7.61,
+   "wpd_rmsd": 0.06,
+   "clashes": 23
+  },
+  {
+   "frame": 5,
+   "leg": "v1->v2",
+   "d181_c215": 7.61,
+   "wpd_rmsd": 0.08,
+   "clashes": 23
+  },
+  {
+   "frame": 6,
+   "leg": "v1->v2",
+   "d181_c215": 7.61,
+   "wpd_rmsd": 0.1,
+   "clashes": 23
+  },
+  {
+   "frame": 7,
+   "leg": "v1->v2",
+   "d181_c215": 7.62,
+   "wpd_rmsd": 0.11,
+   "clashes": 22
+  },
+  {
+   "frame": 8,
+   "leg": "v1->v2",
+   "d181_c215": 7.62,
+   "wpd_rmsd": 0.13,
+   "clashes": 22
+  },
+  {
+   "frame": 9,
+   "leg": "v1->v2",
+   "d181_c215": 7.62,
+   "wpd_rmsd": 0.14,
+   "clashes": 23
+  },
+  {
+   "frame": 10,
+   "leg": "v1->v2",
+   "d181_c215": 7.63,
+   "wpd_rmsd": 0.16,
+   "clashes": 23
+  },
+  {
+   "frame": 11,
+   "leg": "v1->v2",
+   "d181_c215": 7.63,
+   "wpd_rmsd": 0.18,
+   "clashes": 25
+  },
+  {
+   "frame": 12,
+   "leg": "v2->v3",
+   "d181_c215": 7.63,
+   "wpd_rmsd": 0.19,
+   "clashes": 24
+  },
+  {
+   "frame": 13,
+   "leg": "v2->v3",
+   "d181_c215": 7.98,
+   "wpd_rmsd": 0.2,
+   "clashes": 24
+  },
+  {
+   "frame": 14,
+   "leg": "v2->v3",
+   "d181_c215": 8.33,
+   "wpd_rmsd": 0.23,
+   "clashes": 24
+  },
+  {
+   "frame": 15,
+   "leg": "v2->v3",
+   "d181_c215": 8.69,
+   "wpd_rmsd": 0.26,
+   "clashes": 24
+  },
+  {
+   "frame": 16,
+   "leg": "v2->v3",
+   "d181_c215": 9.04,
+   "wpd_rmsd": 0.3,
+   "clashes": 24
+  },
+  {
+   "frame": 17,
+   "leg": "v2->v3",
+   "d181_c215": 9.39,
+   "wpd_rmsd": 0.35,
+   "clashes": 24
+  },
+  {
+   "frame": 18,
+   "leg": "v2->v3",
+   "d181_c215": 9.74,
+   "wpd_rmsd": 0.39,
+   "clashes": 24
+  },
+  {
+   "frame": 19,
+   "leg": "v2->v3",
+   "d181_c215": 10.09,
+   "wpd_rmsd": 0.44,
+   "clashes": 24
+  },
+  {
+   "frame": 20,
+   "leg": "v2->v3",
+   "d181_c215": 10.45,
+   "wpd_rmsd": 0.5,
+   "clashes": 23
+  },
+  {
+   "frame": 21,
+   "leg": "v2->v3",
+   "d181_c215": 10.8,
+   "wpd_rmsd": 0.55,
+   "clashes": 23
+  },
+  {
+   "frame": 22,
+   "leg": "v2->v3",
+   "d181_c215": 11.15,
+   "wpd_rmsd": 0.6,
+   "clashes": 23
+  },
+  {
+   "frame": 23,
+   "leg": "v2->v3",
+   "d181_c215": 11.5,
+   "wpd_rmsd": 0.65,
+   "clashes": 22
+  },
+  {
+   "frame": 24,
+   "leg": "v3->v4",
+   "d181_c215": 11.86,
+   "wpd_rmsd": 0.71,
+   "clashes": 22
+  },
+  {
+   "frame": 25,
+   "leg": "v3->v4",
+   "d181_c215": 11.96,
+   "wpd_rmsd": 0.76,
+   "clashes": 22
+  },
+  {
+   "frame": 26,
+   "leg": "v3->v4",
+   "d181_c215": 12.06,
+   "wpd_rmsd": 0.81,
+   "clashes": 22
+  },
+  {
+   "frame": 27,
+   "leg": "v3->v4",
+   "d181_c215": 12.17,
+   "wpd_rmsd": 0.87,
+   "clashes": 22
+  },
+  {
+   "frame": 28,
+   "leg": "v3->v4",
+   "d181_c215": 12.27,
+   "wpd_rmsd": 0.93,
+   "clashes": 22
+  },
+  {
+   "frame": 29,
+   "leg": "v3->v4",
+   "d181_c215": 12.38,
+   "wpd_rmsd": 1.0,
+   "clashes": 22
+  },
+  {
+   "frame": 30,
+   "leg": "v3->v4",
+   "d181_c215": 12.49,
+   "wpd_rmsd": 1.07,
+   "clashes": 22
+  },
+  {
+   "frame": 31,
+   "leg": "v3->v4",
+   "d181_c215": 12.6,
+   "wpd_rmsd": 1.14,
+   "clashes": 21
+  },
+  {
+   "frame": 32,
+   "leg": "v3->v4",
+   "d181_c215": 12.72,
+   "wpd_rmsd": 1.21,
+   "clashes": 21
+  },
+  {
+   "frame": 33,
+   "leg": "v3->v4",
+   "d181_c215": 12.83,
+   "wpd_rmsd": 1.28,
+   "clashes": 21
+  },
+  {
+   "frame": 34,
+   "leg": "v3->v4",
+   "d181_c215": 12.94,
+   "wpd_rmsd": 1.36,
+   "clashes": 21
+  },
+  {
+   "frame": 35,
+   "leg": "v3->v4",
+   "d181_c215": 13.06,
+   "wpd_rmsd": 1.44,
+   "clashes": 20
+  },
+  {
+   "frame": 36,
+   "leg": "v4->v5",
+   "d181_c215": 13.18,
+   "wpd_rmsd": 1.52,
+   "clashes": 20
+  },
+  {
+   "frame": 37,
+   "leg": "v4->v5",
+   "d181_c215": 13.14,
+   "wpd_rmsd": 1.52,
+   "clashes": 10
+  },
+  {
+   "frame": 38,
+   "leg": "v4->v5",
+   "d181_c215": 13.11,
+   "wpd_rmsd": 1.53,
+   "clashes": 6
+  },
+  {
+   "frame": 39,
+   "leg": "v4->v5",
+   "d181_c215": 13.07,
+   "wpd_rmsd": 1.55,
+   "clashes": 3
+  },
+  {
+   "frame": 40,
+   "leg": "v4->v5",
+   "d181_c215": 13.04,
+   "wpd_rmsd": 1.58,
+   "clashes": 1
+  },
+  {
+   "frame": 41,
+   "leg": "v4->v5",
+   "d181_c215": 13.01,
+   "wpd_rmsd": 1.62,
+   "clashes": 0
+  },
+  {
+   "frame": 42,
+   "leg": "v4->v5",
+   "d181_c215": 12.98,
+   "wpd_rmsd": 1.67,
+   "clashes": 1
+  },
+  {
+   "frame": 43,
+   "leg": "v4->v5",
+   "d181_c215": 12.96,
+   "wpd_rmsd": 1.72,
+   "clashes": 1
+  },
+  {
+   "frame": 44,
+   "leg": "v4->v5",
+   "d181_c215": 12.93,
+   "wpd_rmsd": 1.79,
+   "clashes": 1
+  },
+  {
+   "frame": 45,
+   "leg": "v4->v5",
+   "d181_c215": 12.91,
+   "wpd_rmsd": 1.85,
+   "clashes": 0
+  },
+  {
+   "frame": 46,
+   "leg": "v4->v5",
+   "d181_c215": 12.89,
+   "wpd_rmsd": 1.93,
+   "clashes": 0
+  },
+  {
+   "frame": 47,
+   "leg": "v4->v5",
+   "d181_c215": 12.87,
+   "wpd_rmsd": 2.01,
+   "clashes": 0
+  },
+  {
+   "frame": 48,
+   "leg": "v5",
+   "d181_c215": 12.86,
+   "wpd_rmsd": 2.09,
+   "clashes": 0
+  }
+ ],
+ "ligand": {
+  "code": "892",
+  "from": "1T49",
+  "atoms": 36,
+  "fit_rmsd": 0.64,
+  "fit_on": 236,
+  "coords": [
+   [
+    39.78,
+    30.96,
+    -7.67
+   ],
+   [
+    37.95,
+    30.69,
+    -7.36
+   ],
+   [
+    37.15,
+    30.23,
+    -8.5
+   ],
+   [
+    37.73,
+    30.02,
+    -9.71
+   ],
+   [
+    35.71,
+    30.01,
+    -8.29
+   ],
+   [
+    34.67,
+    29.41,
+    -9.74
+   ],
+   [
+    35.18,
+    30.25,
+    -7.03
+   ],
+   [
+    37.34,
+    30.91,
+    -6.13
+   ],
+   [
+    35.97,
+    30.68,
+    -5.96
+   ],
+   [
+    35.37,
+    30.93,
+    -4.6
+   ],
+   [
+    35.95,
+    31.71,
+    -3.86
+   ],
+   [
+    34.24,
+    30.32,
+    -4.17
+   ],
+   [
+    33.72,
+    29.13,
+    -4.52
+   ],
+   [
+    34.28,
+    28.14,
+    -5.51
+   ],
+   [
+    33.15,
+    27.63,
+    -6.39
+   ],
+   [
+    33.3,
+    30.88,
+    -3.15
+   ],
+   [
+    33.28,
+    32.06,
+    -2.43
+   ],
+   [
+    32.23,
+    29.9,
+    -2.99
+   ],
+   [
+    32.48,
+    28.84,
+    -3.8
+   ],
+   [
+    31.18,
+    30.1,
+    -2.11
+   ],
+   [
+    31.18,
+    31.29,
+    -1.39
+   ],
+   [
+    32.21,
+    32.24,
+    -1.55
+   ],
+   [
+    29.9,
+    31.55,
+    -0.27
+   ],
+   [
+    29.97,
+    30.55,
+    0.8
+   ],
+   [
+    30.05,
+    32.89,
+    0.3
+   ],
+   [
+    28.37,
+    31.38,
+    -1.06
+   ],
+   [
+    28.05,
+    32.05,
+    -2.18
+   ],
+   [
+    27.15,
+    31.49,
+    -3.08
+   ],
+   [
+    28.6,
+    33.3,
+    -2.45
+   ],
+   [
+    28.25,
+    33.98,
+    -3.62
+   ],
+   [
+    27.35,
+    33.41,
+    -4.51
+   ],
+   [
+    26.8,
+    32.16,
+    -4.24
+   ],
+   [
+    26.9,
+    34.26,
+    -6.01
+   ],
+   [
+    26.66,
+    33.29,
+    -7.06
+   ],
+   [
+    25.69,
+    35.03,
+    -5.77
+   ],
+   [
+    28.16,
+    35.27,
+    -6.46
+   ]
+  ]
+ }
+}

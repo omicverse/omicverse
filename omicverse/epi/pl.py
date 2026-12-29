@@ -32,9 +32,23 @@ def plot_joint(adata, **kwargs):
     return epione_module("pl").plot_joint(adata, **kwargs)
 
 
-def fragment_histogram(adata, **kwargs):
-    r"""Histogram of fragment sizes. Wraps :func:`epione.pl.fragment_histogram`."""
-    return epione_module("pl").fragment_histogram(adata, **kwargs)
+def fragment_histogram(data=None, adata=None, **kwargs):
+    r"""Histogram of fragment sizes.
+
+    Wraps :func:`epione.pl.fragment_histogram`, whose first parameter is
+    ``data``; ``adata`` is kept as a deprecated alias for what this wrapper
+    used to call it.
+    """
+    if data is None:
+        if adata is None:
+            raise TypeError("fragment_histogram() missing required argument 'data'")
+        data = adata
+    elif adata is not None:
+        raise TypeError(
+            "fragment_histogram() got both 'data' and the deprecated alias "
+            "'adata'; pass only 'data'"
+        )
+    return epione_module("pl").fragment_histogram(data, **kwargs)
 
 
 def umap(adata, **kwargs):

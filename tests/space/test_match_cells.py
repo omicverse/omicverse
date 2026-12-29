@@ -142,3 +142,306 @@ def test_register_images_recovers_rotation_and_warp():
     err = np.linalg.norm(mapping(p) - truth(p), axis=1)
     assert np.median(err) < 2.0, (np.median(err), info["rotation"])
     assert np.mean(err < 5.0) > 0.9
+
+
+def test_report_points_path():
+    fixed, moving, f_ids, m_ids, truth = _scene(5)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              return_info=True)
+    rep = info["report"]
+    assert rep["path"] == "points"
+    assert rep["n_matched"] == len(pairs)
+    assert rep["n_candidates"] >= rep["n_matched"] * 0.9
+    assert 0.8 <= rep["matched_fraction"] <= 1.05
+    assert rep["residual_quantiles"]["p90"] <= info["max_distance"] + 1e-9
+    assert set(rep["timing"]) >= {"register", "assign", "total"}
+    assert rep["warnings"] == []
+
+
+def test_report_warns_when_the_cap_binds():
+    """A cap far below the residual scale cuts true pairs: the report says so."""
+    fixed, moving, f_ids, m_ids, truth = _scene(6, noise=2.0)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              max_distance=1.2, return_info=True)
+    rep = info["report"]
+    assert rep["n_gated_out"] > 0
+    assert any("low recall" in w or "crowd the cap" in w for w in rep["warnings"]), rep
+
+
+def _cells_and_images(seed=0, theta=33.0, warp=12.0, zoom=1.0):
+    """Images of _tissue_images plus their cell centroids (ground truth by index)."""
+    from scipy import ndimage
+
+    fixed, moving, truth = _tissue_images(seed=seed, theta=theta, warp=warp)
+    rng = np.random.default_rng(seed)
+    S = 520
+    pts = _cells(1100, S, 12.0, rng)            # same draw as inside _tissue_images
+    f = pts - 90.0
+    in_f = np.all((f > 3) & (f < 337), axis=1)
+    m = truth(f)
+    in_m = np.all((m > 3) & (m < 457), axis=1)
+    keep = in_f & in_m
+    fx, mx = f[in_f], m[in_m]
+    f_ids, m_ids = np.where(in_f)[0], np.where(in_m)[0]
+    if zoom != 1.0:
+        fixed = ndimage.zoom(fixed, zoom, order=1)
+        moving = ndimage.zoom(moving, zoom, order=1)
+        fx, mx = fx * zoom, mx * zoom
+    return fixed, moving, fx, mx, f_ids, m_ids, set(np.where(keep)[0])
+
+
+def test_images_at_fine_sampling_use_working_resolution():
+    """Twice-finer pixels (nuclei ~2x farther apart in px): registration runs at the
+    working resolution, keeps accuracy, and reports in input units."""
+    import time
+
+    fixed, moving, fx, mx, f_ids, m_ids, truth = _cells_and_images(zoom=2.0)
+    t = time.time()
+    pairs, info = match_cells(fx, mx, fixed_ids=f_ids, moving_ids=m_ids, fixed_image=fixed,
+                              moving_image=moving, return_info=True,
+                              image_kwargs={"rotations": np.arange(0, 360, 8.0),
+                                            "scales": [1.0], "allow_flip": False})
+    dt = time.time() - t
+    p, r = _prf(pairs, truth)
+    assert p >= 0.95 and r >= 0.9, (p, r)
+    assert info["work_scale"] > 1.4
+    rep = info["report"]
+    assert rep["path"] == "images" and rep["work_scale"] > 1.4
+    # distances and the cap are in input pixels
+    assert abs(rep["max_distance"] - info["max_distance"]) < 1e-6
+    assert (pairs.distance <= info["max_distance"] + 1e-6).all()
+    assert rep["timing"]["total"] <= dt + 1.0
+    # candidate rounds run on the image path too, on the registered footprint
+    c = rep["candidates"]
+    assert c["n_moving"] >= rep["n_moving_in_overlap"] >= rep["n_matched"]
+    assert c["rounds"] == len(c["added_per_round"]) == len(c["replaced_per_round"]) <= 4
+    assert rep["unmatched_within_gate_flag"] is False
+    assert "candidates" in rep["timing"] and rep["timing"]["candidates"] < 5.0
+    assert pairs.moving_id.is_unique and pairs.fixed_id.is_unique
+
+
+# --- binding distance cap: adaptive gate, structured flag, overlap -------------
+def test_adaptive_gate_recovers_pairs_cut_by_a_binding_cap():
+    """Noisy centroids put residuals near the default cap (0.5 x spacing): the
+    gate adapts to the residual scale of confident pairs and recovers true
+    pairs without adding wrong ones."""
+    fixed, moving, f_ids, m_ids, truth = _scene(7, noise=2.0)
+    off, info_off = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                                adaptive_gate=False, return_info=True)
+    on, info_on = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              return_info=True)
+    p0, r0 = _prf(off, truth)
+    p1, r1 = _prf(on, truth)
+    # with the gate off, the candidate rounds still re-assign within the cap, so
+    # the margin is smaller than against the bare cap
+    assert r1 >= r0 + 0.01 and r1 >= 0.93, (r0, r1)
+    assert p1 >= p0 - 0.01, (p0, p1)
+    rep = info_on["report"]
+    (b,) = rep["binding"]
+    assert b["parameter"] == "max_distance" and b["action"] == "adapted"
+    assert b["n_matched_after"] > b["n_matched_before"]
+    assert rep["gate"]["adapted"] and rep["gate"]["final"] > rep["gate"]["initial"]
+    assert rep["gate"]["final"] <= 0.75 * rep["spacing"] + 1e-9
+    assert (on.distance <= info_on["max_distance"] + 1e-9).all()
+    assert on.moving_id.is_unique and on.fixed_id.is_unique
+    # with the gate off the same binding is reported, as kept
+    (b0,) = info_off["report"]["binding"]
+    assert b0["action"] == "kept" and b0["suggestion"]
+
+
+def test_binding_flag_kept_for_an_explicit_cap():
+    fixed, moving, f_ids, m_ids, _ = _scene(6, noise=2.0)
+    pairs, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids,
+                              max_distance=1.2, return_info=True)
+    rep = info["report"]
+    assert [b["action"] for b in rep["binding"]] == ["kept"]
+    assert not rep["gate"]["adapted"] and info["max_distance"] == 1.2
+    assert any("binding parameter max_distance" in w for w in rep["warnings"])
+
+
+def test_no_binding_on_clean_data():
+    fixed, moving, f_ids, m_ids, _ = _scene(0)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    assert info["report"]["binding"] == [] and not info["report"]["gate"]["adapted"]
+
+
+def test_overlap_counts_cells_without_a_partner():
+    """In-overlap counts come from the other side's footprint, so cells whose
+    partner was not segmented (20% dropout) are still counted."""
+    fixed, moving, f_ids, m_ids, truth = _scene(1, drop=0.2)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    rep = info["report"]
+    rng = np.random.default_rng(1)
+    tissue = _cells(700, 520, 12.0, rng)
+    # real moving cells inside the fixed field (fixed field: 60..400 in tissue);
+    # the report also counts the spurious detections there (8% of all cells)
+    real = m_ids[m_ids >= 0]
+    n_true = int(np.all((tissue[real] > 60) & (tissue[real] < 400), axis=1).sum())
+    assert n_true <= rep["n_moving_in_overlap"] <= 1.15 * n_true, (rep["n_moving_in_overlap"], n_true)
+    assert rep["n_moving_in_overlap"] > len(truth)
+
+
+def test_work_scale_is_continuous():
+    """A spacing 1.2x work_spacing is resampled (a step at 1.4x used to leave
+    such fields at full resolution, several times slower)."""
+    from omicverse.space._cellmatch import nn_spacing
+
+    fixed, moving, fx, mx, f_ids, m_ids, truth = _cells_and_images()
+    ws = nn_spacing(fx) / 1.2
+    pairs, info = match_cells(fx, mx, fixed_ids=f_ids, moving_ids=m_ids, fixed_image=fixed,
+                              moving_image=moving, return_info=True, work_spacing=ws,
+                              image_kwargs={"rotations": np.arange(0, 360, 8.0),
+                                            "scales": [1.0], "allow_flip": False,
+                                            "local_affine": False})
+    assert abs(info["work_scale"] - 1.2) < 1e-6
+    p, r = _prf(pairs, truth)
+    assert p >= 0.95 and r >= 0.85, (p, r)
+
+
+def test_adaptive_gate_rejects_unknown_values():
+    fixed, moving, *_ = _scene(0)
+    with pytest.raises(ValueError):
+        match_cells(fixed, moving, adaptive_gate="Auto")
+
+
+def test_work_scale_rule_has_no_step():
+    from omicverse.space._cellmatch import _work_scale
+
+    assert _work_scale(18.0 * 1.04, 18.0) == 1.0
+    assert abs(_work_scale(18.0 * 1.06, 18.0) - 1.06) < 1e-12
+    assert abs(_work_scale(18.0 * 1.39, 18.0) - 1.39) < 1e-12
+    assert _work_scale(40.0, None) == 1.0
+
+
+def test_batched_template_matching_equals_skimage():
+    from skimage.feature import match_template
+    from omicverse.space._imreg import _match_templates
+
+    rng = np.random.default_rng(0)
+    img = rng.random((90, 110))
+    img[:20] = 0.0                                             # blank band
+    tpls = [img[y - 6:y + 7, x - 6:x + 7] for x, y in [(30, 40), (80, 60), (50, 10)]]
+    tpls.append(np.full((13, 13), 0.5))                        # constant template
+    for t, res in zip(tpls, _match_templates(img, tpls)):
+        assert np.array_equal(res, match_template(img, t))
+
+
+def test_ecc_screening_agrees_with_exhaustive_search():
+    """Above the budget, ECC screens blocks with short runs; the blocks it
+    moves and their displacements agree with the exhaustive search."""
+    pytest.importorskip("cv2")
+    from scipy import ndimage
+    import omicverse.space._imreg as IR
+
+    rng = np.random.default_rng(2)
+    S = 200
+    nuc = np.zeros((S, S))
+    p = _cells(260, S, 9.0, rng)
+    nuc[p[:, 1].astype(int), p[:, 0].astype(int)] = 1.0
+    fixed = ndimage.gaussian_filter(nuc, 2.0)
+    yy, xx = np.mgrid[0:S, 0:S].astype(float)
+    # a local anisotropic stretch around the centre that block matching misses
+    w = np.exp(-((xx - 100) ** 2 + (yy - 100) ** 2) / (2 * 30.0 ** 2))
+    warped = ndimage.map_coordinates(fixed, [yy + 6 * w * (yy - 100) / 30,
+                                             xx - 6 * w * (xx - 100) / 30], order=1)
+    kw = dict(half=24, grid=12, good_above=0.6, bad_below=0.5, min_cc=0.8,
+              shifts=(-24, -12, 0, 12, 24), stretches=[np.eye(2), np.diag([0.6, 1.2]),
+                                                       np.diag([1.2, 0.6])])
+    old = IR._ECC_BUDGET
+    try:
+        IR._ECC_BUDGET = 1e18
+        p_ex, d_ex, k_ex = IR._ecc_pass(fixed, warped, **kw)
+        IR._ECC_BUDGET = 0
+        p_sc, d_sc, k_sc = IR._ecc_pass(fixed, warped, **kw)
+    finally:
+        IR._ECC_BUDGET = old
+    ex = {tuple(q): d for q, d, k in zip(p_ex, d_ex, k_ex) if k == 1}
+    sc = {tuple(q): d for q, d, k in zip(p_sc, d_sc, k_sc) if k == 1}
+    assert len(ex) >= 3
+    common = set(ex) & set(sc)
+    assert len(common) >= 0.8 * len(ex), (len(ex), len(sc), len(common))
+    diff = [np.linalg.norm(ex[q] - sc[q]) for q in common]
+    assert np.median(diff) < 0.5
+    # anchors (well-matching blocks) are identical, in raster order
+    assert np.array_equal(p_ex[k_ex == 0], p_sc[k_sc == 0])
+
+
+def test_global_pose_reuse_is_identical():
+    from omicverse.space._imreg import register_images
+
+    fixed, moving, _ = _tissue_images()
+    kw = dict(rotations=[25.0, 33.0, 41.0], scales=[1.0], allow_flip=False, ecc_rounds=0)
+    m1 = register_images(fixed, moving, **kw)
+    pose = register_images(fixed, moving, _pose_only=True, **kw)
+    m2 = register_images(fixed, moving, global_pose=pose, **kw)
+    q = np.random.default_rng(0).uniform(20, 320, (300, 2))
+    assert np.array_equal(m1(q), m2(q))
+
+
+# --- candidates: registered footprint with a tolerance band, re-assignment rounds --
+def test_candidate_rounds_recover_pairs_without_losing_precision(monkeypatch):
+    """Re-assigning the overlap's candidates on the re-fitted local warp adds
+    pairs the first assignment missed and replaces wrong ones."""
+    import omicverse.space._cellmatch as CM
+
+    fixed, moving, f_ids, m_ids, truth = _scene(3, noise=2.5)
+    monkeypatch.setattr(CM, "_CAND_ROUNDS", 0)
+    off = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids)
+    monkeypatch.undo()
+    on, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    p0, r0 = _prf(off, truth)
+    p1, r1 = _prf(on, truth)
+    assert r1 >= r0 + 0.04, (r0, r1)
+    assert p1 >= p0, (p0, p1)
+    assert on.moving_id.is_unique and on.fixed_id.is_unique
+    assert (on.distance <= info["max_distance"] + 1e-9).all()
+    c = info["report"]["candidates"]
+    assert c["rounds"] >= 1 and len(c["added_per_round"]) == c["rounds"]
+    assert len(c["replaced_per_round"]) == c["rounds"]
+    assert c["n_moving"] >= info["report"]["n_moving_in_overlap"]
+
+
+def test_candidate_report_on_clean_data():
+    fixed, moving, f_ids, m_ids, _ = _scene(0)
+    _, info = match_cells(fixed, moving, fixed_ids=f_ids, moving_ids=m_ids, return_info=True)
+    rep = info["report"]
+    assert set(rep["candidates"]) >= {"n_fixed", "n_moving", "rounds", "added_per_round",
+                                      "replaced_per_round", "n_added"}
+    assert rep["unmatched_within_gate_flag"] is False
+    assert rep["n_unmatched_within_gate"] <= 3
+
+
+def test_footprint_band_keeps_cells_just_outside_the_hull():
+    """With image bounds, a cell just outside the other side's cell hull but
+    inside the warped image is a candidate; the overlap count stays tight."""
+    from omicverse.space._cellmatch import _overlap
+
+    g = np.arange(10.0, 100.0, 20.0)
+    fixed = np.array([(x, y) for x in g for y in g])          # cells in [10, 90]^2
+    spacing = 20.0
+    moving = np.array([[50.0, 50.0], [90.0 + 0.8 * spacing, 50.0], [300.0, 50.0]])
+    kw = dict(fixed_shape=(100, 200), moving_shape=(400, 400),
+              fixed_in_moving=fixed, sigma=2.0, gate=10.0)
+    _, in_m = _overlap(fixed, moving, spacing, **kw)
+    assert in_m.tolist() == [True, True, False]
+    _, in_m_count = _overlap(fixed, moving, spacing, count=True, **kw)
+    assert in_m_count.tolist() == [True, False, False]
+    # without images the hull band is narrower (half a spacing or 3 sigma)
+    _, in_m_pts = _overlap(fixed, moving, spacing, sigma=2.0, gate=10.0)
+    assert in_m_pts.tolist() == [True, False, False]
+
+
+def test_flag_unmatched_within_gate():
+    """Many unmatched cells with a free counterpart inside the gate are flagged."""
+    from omicverse.space._cellmatch import _qc_report
+
+    rng = np.random.default_rng(0)
+    fixed = _cells(120, 300, 15.0, rng)
+    warped = fixed + rng.normal(0, 1.0, fixed.shape)
+    mi = fj = np.arange(60)                                  # half left unmatched
+    rep = _qc_report(fixed, warped, mi, fj, 8.0, 20.0,
+                     candidates={"n_fixed": 120, "n_moving": 120, "rounds": 0,
+                                 "added_per_round": [], "replaced_per_round": [],
+                                 "n_added": 0, "n_unmatched_within_gate": 60})
+    assert rep["unmatched_within_gate_flag"] is True
+    assert any("within the gate" in w for w in rep["warnings"])

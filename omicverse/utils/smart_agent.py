@@ -284,6 +284,23 @@ class OmicVerseAgent(CodegenToolDispatchFacadeMixin, SessionContextFacadeMixin):
         # --- Build AgentConfig (P0-2) ------------------------------------------
         if config is not None:
             self._config = config
+            # A caller who passes both a config and explicit arguments means
+            # the arguments. Without this, `AgentConfig`'s LLM defaults win —
+            # so `Agent(model="deepseek-chat", config=cfg)` runs
+            # gemini-2.5-flash and fails asking for GOOGLE_API_KEY, naming a
+            # provider the caller never mentioned.
+            _llm = getattr(self._config, "llm", None)
+            if _llm is not None:
+                for _attr, _value in (("model", model), ("api_key", api_key),
+                                      ("endpoint", endpoint)):
+                    if _value and hasattr(_llm, _attr):
+                        setattr(_llm, _attr, _value)
+            # Same for the turn budget: an explicit `max_agent_turns` is a
+            # request, not a suggestion.
+            _exe = getattr(self._config, "execution", None)
+            if (_exe is not None and max_agent_turns
+                    and hasattr(_exe, "max_agent_turns")):
+                _exe.max_agent_turns = int(max_agent_turns)
         else:
             if agent_mode != "agentic":
                 import warnings

@@ -104,3 +104,102 @@ __all__ = [
     "atac_pbmc5k", "atac_pbmc500_fragments", "pbmc10k_multiome",
     "pbmc10k_atac_fragments",
 ]
+
+
+# -- epione's own documented loaders ----------------------------------------
+#
+# The four fetchers above pull single files out of the pooch registry by key.
+# epione also ships eleven named loaders that assemble a dataset from several
+# files and document what each one is; forwarding those is steadier than
+# re-deriving keys here, which drift when the registry is reorganised.
+
+
+def archr_hematopoiesis(*args, **kwargs):
+    r"""ArchR's hematopoiesis fragment files. Wraps :func:`epione.datasets.archr_hematopoiesis`."""
+    return epione_module("datasets").archr_hematopoiesis(*args, **kwargs)
+
+
+def granja2021_cellline_mix(*args, **kwargs):
+    r"""Cell-line mixture scATAC-seq with demuxlet doublet calls.
+
+    Wraps :func:`epione.datasets.granja2021_cellline_mix`.
+    """
+    return epione_module("datasets").granja2021_cellline_mix(*args, **kwargs)
+
+
+def corces2016_bulk_atac(*args, **kwargs):
+    r"""Bulk ATAC-seq counts of sorted hematopoietic populations.
+
+    Wraps :func:`epione.datasets.corces2016_bulk_atac`.
+    """
+    return epione_module("datasets").corces2016_bulk_atac(*args, **kwargs)
+
+
+def drosophila_s2_hic(*args, **kwargs):
+    r"""Drosophila S2 Hi-C from the HiCExplorer tutorial.
+
+    Wraps :func:`epione.datasets.drosophila_s2_hic`. Input for
+    :mod:`ov.epi.hic`.
+    """
+    return epione_module("datasets").drosophila_s2_hic(*args, **kwargs)
+
+
+def hicexplorer_test_matrices(*args, **kwargs):
+    r"""Small ``.cool`` matrices from HiCExplorer's test data.
+
+    Wraps :func:`epione.datasets.hicexplorer_test_matrices`.
+    """
+    return epione_module("datasets").hicexplorer_test_matrices(*args, **kwargs)
+
+
+def pbmc10k_multiome(*args, **kwargs):
+    r"""Paired scRNA-seq and scATAC-seq of 10x PBMC 10k.
+
+    Wraps :func:`epione.datasets.pbmc10k_multiome`.
+    """
+    return epione_module("datasets").pbmc10k_multiome(*args, **kwargs)
+
+
+def pbmc10k_multiome_10x(*args, **kwargs):
+    r"""The cellranger-arc output of the same 10x PBMC 10k sample.
+
+    Wraps :func:`epione.datasets.pbmc10k_multiome_10x`.
+    """
+    return epione_module("datasets").pbmc10k_multiome_10x(*args, **kwargs)
+
+
+def pbmc10k_multiome_atac(*args, **kwargs):
+    r"""ATAC fragments and cell types of 10x Multiome PBMC 10k.
+
+    Wraps :func:`epione.datasets.pbmc10k_multiome_atac`.
+    """
+    return epione_module("datasets").pbmc10k_multiome_atac(*args, **kwargs)
+
+
+def pbmc3k_multiome_atac(*args, **kwargs):
+    r"""ATAC files of the 10x Multiome PBMC 3k sample.
+
+    Wraps :func:`epione.datasets.pbmc3k_multiome_atac`.
+    """
+    return epione_module("datasets").pbmc3k_multiome_atac(*args, **kwargs)
+
+
+def zhang2023_hippocampus_atac_rna(*args, **kwargs):
+    r"""Spatial ATAC-RNA-seq of a human hippocampus section.
+
+    Wraps :func:`epione.datasets.zhang2023_hippocampus_atac_rna`.
+    """
+    return epione_module("datasets").zhang2023_hippocampus_atac_rna(*args, **kwargs)
+
+
+def spatialglue_mouse_brain(*args, **kwargs):
+    r"""Preprocessed mouse brain spatial ATAC-RNA-seq (SpatialGlue).
+
+    Wraps :func:`epione.datasets.spatialglue_mouse_brain`.
+    """
+    return epione_module("datasets").spatialglue_mouse_brain(*args, **kwargs)
+
+
+from ._utils import make_passthrough_getattr  # noqa: E402
+
+__getattr__ = make_passthrough_getattr("datasets")

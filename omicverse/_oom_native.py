@@ -41,6 +41,9 @@ OOM_NATIVE: set = {
     "omicverse.pp._highly_variable_genes.highly_variable_genes",
     "omicverse.pp._pca.pca",
     "omicverse.pp._scrublet.scrublet",
+    # PaCMAP / LocalMAP only read adata.obsm[use_rep]
+    "omicverse.pp._embed_brisc.pacmap",
+    "omicverse.pp._embed_brisc.localmap",
     # ---- ov.single ----
     # find_markers carries its own guard (streams COSG with backend='cpp',
     # materialises the other methods itself).
@@ -60,9 +63,31 @@ OOM_NATIVE: set = {
     "omicverse.vi._scvi.SCVI",
     "omicverse.vi._scanvi.SCANVI",
     "omicverse.vi._totalvi.TOTALVI",
+    "omicverse.vi._resolvi.RESOLVI",
+    "omicverse.vi._drvi.DRVI",
+    "omicverse.single._drvi.drvi",
+    "omicverse.vi._mrvi.MRVI",
+    "omicverse.single._mrvi.mrvi",
+    "omicverse.vi._decipher.Decipher",
+    "omicverse.single._decipher.decipher",
+    "omicverse.vi._sysvi.SysVI",
+    # ov.single.sysvi is a plain function (not a class), so it IS wrapped by the
+    # guard unless listed: it streams AnnDataOOM / Dask through vi.SysVI itself.
+    "omicverse.single._sysvi.sysvi",
     # ---- ov.space ----
     "omicverse.space._svg.spatial_neighbors",
     "omicverse.space._svg.spatial_autocorr",
+    # ---- ov.ge: no entries needed ----
+    # `ov.ge.SIMBA` / `ov.ge.BaseGraphModel` are classes (never wrapped by
+    # the registry, see above). Their graph-building methods
+    # (`HeteroGraph.add_edges_from_sparse` / `add_discretized_relations`)
+    # already stream AnnDataOOM / Dask row blocks directly (`_graph.py`'s
+    # `_iter_row_blocks`) without ever going through the registry wrapper.
+    # The registered module-level helpers (`ov.ge.normalize`,
+    # `log_transform`, `discretize`, `select_variable_genes`, `gen_graph`,
+    # `infer_edges`) operate on `.X`/`.layers` in memory (as SIMBA's own
+    # preprocessing does) and are intentionally left to the default OOM
+    # guard (materialise, run, copy back) rather than allow-listed here.
 }
 
 

@@ -291,10 +291,18 @@ class TurnController:
             "config",
             None,
         )
-        if workflow_config is not None and getattr(
-            workflow_config, "max_turns", 0
-        ):
-            max_turns = int(workflow_config.max_turns)
+        workflow_turns = getattr(workflow_config, "max_turns", 0) \
+            if workflow_config is not None else 0
+        # A workflow document that states a budget overrides the agent's, but
+        # `WorkflowConfig.max_turns` defaults to 15 and no document is needed
+        # for the attribute to exist. Taking it unconditionally discarded every
+        # configured value — `max_agent_turns=60` was read on the line above and
+        # replaced here, and the run stopped at 15 reporting "Reached max turns
+        # (15)", which reads like an agent out of ideas rather than a budget
+        # that never applied. Only a larger workflow budget raises the cap; a
+        # bare default cannot lower one the caller asked for.
+        if workflow_turns and int(workflow_turns) > max_turns:
+            max_turns = int(workflow_turns)
 
         recorder = RunTraceRecorder(
             request=request,

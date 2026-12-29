@@ -7,11 +7,13 @@ base64-encodes the resulting figure. There is no hardcoded step-to-plot
 mapping here — if a dispatcher didn't declare a viz, the report has
 nothing to draw.
 
-``omicverse.style()`` is applied once per process before the first draw.
+``omicverse.style()`` is applied for the duration of a render only, not
+to the session that asked for the report.
 """
 from __future__ import annotations
 
 import base64
+import contextlib
 import inspect
 import io
 from typing import Optional
@@ -23,19 +25,28 @@ from typing import Optional
 import matplotlib.pyplot as plt
 
 
-_STYLE_APPLIED = False
+@contextlib.contextmanager
+def _style_applied():
+    """Apply ``ov.style()` for one render, then put rcParams back.
 
+    ``ov.style()`` writes about twenty entries into the global rcParams --
+    ``figure.dpi``, ``font.size``, ``figure.figsize``, the colour cycle --
+    and used to leave them there for the rest of the process. That silently
+    restyled every plot the user drew after generating a report, which is the
+    hazard this module's header already avoids for the backend; it also made
+    the test suite order-dependent, because anything drawing after a report
+    render measured text against a different dpi and font size.
 
-def _apply_style_once() -> None:
-    global _STYLE_APPLIED
-    if _STYLE_APPLIED:
-        return
-    try:
-        import omicverse as ov
-        ov.style()
-    except Exception:  # noqa: BLE001
-        pass
-    _STYLE_APPLIED = True
+    ``rc_context`` restores the previous values on exit, so the style reaches
+    the report's own figures and nothing else.
+    """
+    with plt.rc_context():
+        try:
+            import omicverse as ov
+            ov.style()
+        except Exception:  # noqa: BLE001
+            pass
+        yield
 
 
 def _resolve(path: str):
@@ -129,13 +140,13 @@ def render(step, adata) -> list[str]:
     render a report with a missing figure than have one buggy viz spec
     kill the whole thing.
     """
-    _apply_style_once()
     out: list[str] = []
-    for v in getattr(step, "viz", None) or []:
-        try:
-            b64 = _render_one(v, adata)
-        except Exception:  # noqa: BLE001
-            b64 = None
-        if b64:
-            out.append(b64)
+    with _style_applied():
+        for v in getattr(step, "viz", None) or []:
+            try:
+                b64 = _render_one(v, adata)
+            except Exception:  # noqa: BLE001
+                b64 = None
+            if b64:
+                out.append(b64)
     return out

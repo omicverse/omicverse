@@ -263,6 +263,12 @@ def render(
     steps = list(steps)
     title = title or "AnnData report"
     n_obs, n_vars = adata.shape
+    metadata = getattr(adata, "uns", {}).get("radiomics", {})
+    is_imaging = (
+        isinstance(metadata, dict)
+        and metadata.get("schema") == "ov-radiomics.anndata.v1"
+    )
+    observations, variables = ("samples", "features") if is_imaging else ("cells", "genes")
     layers = list(adata.layers.keys()) if hasattr(adata, "layers") else []
     obsm = list(adata.obsm.keys())
     obsp = list(adata.obsp.keys())
@@ -279,8 +285,8 @@ def render(
         f"<p class='eyebrow'>omicverse · adata report</p>"
         f"<h1>{_esc(title)}</h1>"
         f"<p class='meta'>"
-        f"<span>{n_obs:,} cells</span>"
-        f"<span>{n_vars:,} genes</span>"
+        f"<span>{n_obs:,} {observations}</span>"
+        f"<span>{n_vars:,} {variables}</span>"
         f"<span>{obs_n} obs cols · {var_n} var cols</span>"
         f"<span>{len(obsm)} obsm · {len(obsp)} obsp · {len(layers)} layers</span>"
         f"<span>{len(steps)} pipeline steps detected</span>"

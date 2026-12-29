@@ -1103,6 +1103,8 @@ def _hydrate_registry_for_export() -> None:
         "omicverse.tl",
         "omicverse.es",
         "omicverse.micro",
+        # Only the lightweight task signatures. Each callable resolves its own backend.
+        "omicverse.radiomics.tasks",
         # ov.flow lands with the flow-cytometry branch; the loop below tolerates
         # a missing module, so listing it here keeps it discoverable on merge.
         "omicverse.flow",
@@ -1275,7 +1277,7 @@ def register_function(aliases: List[str],
 
 
 # User-friendly API functions
-def find_function(query: str, verbose: bool = False) -> Union[str, None]:
+def find_function(query: str, verbose: bool = False) -> Optional[Callable[..., Any]]:
     """
     Find functions matching the query.
     
@@ -1288,8 +1290,8 @@ def find_function(query: str, verbose: bool = False) -> Union[str, None]:
     
     Returns
     -------
-    str
-        Formatted search results
+    Callable or None
+        The first matching function, or None if no match was found.
     
     Examples
     --------
@@ -1299,7 +1301,13 @@ def find_function(query: str, verbose: bool = False) -> Union[str, None]:
     >>> ov.find_function("pca")
     """
     results = _global_registry.find(query)
-    print(_global_registry.format_results(results, verbose=verbose))
+    text = _global_registry.format_results(results, verbose=verbose)
+    try:
+        print(text)
+    except UnicodeEncodeError as exc:
+        # A redirected Windows console may support the search text but not
+        # the display icons. Keep the stream settings and the result intact.
+        print(text.encode(exc.encoding, errors="replace").decode(exc.encoding))
     
     if results:
         return results[0]['function']

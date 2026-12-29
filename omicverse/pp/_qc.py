@@ -12,11 +12,10 @@ from typing import Union, Optional, Sequence, Tuple, List, Dict
 import pandas as pd 
 import anndata
 import numpy as np
-import matplotlib.pyplot as plt
+# matplotlib and seaborn were imported here but never used; the only mention
+# of PdfPages is inside a comment. seaborn alone costs 1.9 s to import, paid
+# by every first call to ov.pp.qc.
 from scipy import sparse 
-from matplotlib.backends.backend_pdf import PdfPages 
-from matplotlib import rcParams
-import seaborn as sns
 from scipy.sparse import issparse
 
 from .._settings import settings,print_gpu_usage_color,EMOJI,add_reference,Colors
@@ -53,13 +52,8 @@ def _oom_axis_stats(X, axis):
 
 
 def _n_threads():
-    import os
-    try:
-        n = len(os.sched_getaffinity(0))
-    except AttributeError:
-        n = os.cpu_count() or 1
-    env = os.environ.get("OMP_NUM_THREADS")
-    return max(1, min(n, int(env))) if env and env.isdigit() else n
+    from .._backend import effective_cpu_count
+    return effective_cpu_count()
 
 
 def threaded_chunks(fn, n, min_chunk=1 << 22):

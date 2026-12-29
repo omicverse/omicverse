@@ -183,8 +183,11 @@ def test_read_layer_as_x(tmp_path, monkeypatch):
     b = read_h5ad(path, chunk_size=128, device="cpu", layer="UMIs")
     assert abs(b.X.compute() - a.layers["UMIs"]).max() == 0
     monkeypatch.setattr(ov.settings, "mode", "cpu")
-    with pytest.raises(NotImplementedError, match="layer="):
-        ov.read(path, storage="disk", layer="UMIs")
+    backed = ov.read(path, storage="disk", layer="UMIs")
+    try:
+        assert abs(backed.X[:] - a.layers["UMIs"]).max() == 0
+    finally:
+        backed.close()
 
 
 @pytest.mark.skipif("gpu" not in DEVICES, reason="needs a CUDA device")
@@ -233,3 +236,33 @@ def test_gpu_blocks_exact_through_pinned_buffer(tmp_path, compression):
         _dask._STAGE_BYTES, _dask._LOCAL = old_bytes, old_local
     np.testing.assert_array_equal(st["nnz"], np.diff(X.tocsc().indptr))
     np.testing.assert_allclose(st["sum"], np.asarray(X.sum(0)).ravel(), rtol=1e-12)
+
+
+@pytest.mark.parametrize("key", ["X", "layers/counts", "raw/X"])
+def test_dask_disk_matrix_selection(tmp_path, monkeypatch, key):
+    import omicverse as ov
+    from omicverse.pp._dask import is_dask
+
+    full = _counts(n=5, g=30)
+    full.var["gene_rank"] = np.arange(full.n_vars)
+    full.varm["loadings"] = np.arange(full.n_vars * 2).reshape(full.n_vars, 2)
+    a = full[:, ::-2].copy()
+    a.raw = full
+    a.layers["counts"] = a.X.copy()
+    a.X = a.X * 0.25
+    path = tmp_path / "raw.h5ad"
+    a.write_h5ad(path, compression="gzip")
+
+    monkeypatch.setattr(ov.settings, "mode", "gpu")
+    b = ov.read(path, storage="disk", X_key=key, chunk_size=2, device="cpu")
+    assert is_dask(b.X)
+    assert b.X.chunks[0] == (2, 2, 1)
+    reference = full if key == "raw/X" else a
+    assert b.var.equals(reference.var)
+    if key == "raw/X":
+        np.testing.assert_array_equal(b.varm["loadings"], full.varm["loadings"])
+    else:
+        assert "loadings" not in b.varm
+    assert b.obs.equals(a.obs)
+    expected = a.layers["counts"] if key == "layers/counts" else reference.X
+    np.testing.assert_array_equal(b.X.compute().toarray(), expected.toarray())

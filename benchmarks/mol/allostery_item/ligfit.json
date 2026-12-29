@@ -1,0 +1,72 @@
+{
+ "v1.pdb": {
+  "clashing_atoms": 23,
+  "of": 36,
+  "min_dist": 0.81,
+  "fit_rmsd": 0.64,
+  "fit_on": 236,
+  "clashing_residues": [
+   276,
+   280,
+   287,
+   288,
+   290,
+   291
+  ]
+ },
+ "v2.pdb": {
+  "clashing_atoms": 23,
+  "of": 36,
+  "min_dist": 0.79,
+  "fit_rmsd": 0.71,
+  "fit_on": 236,
+  "clashing_residues": [
+   193,
+   276,
+   280,
+   287,
+   288,
+   291
+  ]
+ },
+ "v3.pdb": {
+  "clashing_atoms": 21,
+  "of": 36,
+  "min_dist": 0.88,
+  "fit_rmsd": 0.72,
+  "fit_on": 236,
+  "clashing_residues": [
+   193,
+   276,
+   280,
+   287,
+   288,
+   291
+  ]
+ },
+ "v4.pdb": {
+  "clashing_atoms": 18,
+  "of": 36,
+  "min_dist": 0.77,
+  "fit_rmsd": 0.73,
+  "fit_on": 236,
+  "clashing_residues": [
+   200,
+   276,
+   280,
+   287,
+   288,
+   291
+  ]
+ },
+ "v5.pdb": {
+  "clashing_atoms": 1,
+  "of": 36,
+  "min_dist": 1.94,
+  "fit_rmsd": 1.25,
+  "fit_on": 236,
+  "clashing_residues": [
+   280
+  ]
+ }
+}

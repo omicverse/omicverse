@@ -5,7 +5,7 @@ backends:
 
 * ``'deqms'`` — peptide-count-aware moderated t (via :mod:`pydeqms`)
 * ``'limma'`` — Smyth 2004 empirical-Bayes moderated t
-  (:func:`pydeqms.ebayes`, no count adjustment)
+  (:func:`pylimma.lm_fit` + :func:`pylimma.ebayes`, no count adjustment)
 * ``'proda'`` — MNAR probabilistic DE (via :mod:`pyproda`, optional)
 * ``'wilcoxon'`` — Mann-Whitney U (NaN-tolerant per-protein)
 * ``'welch_t'`` — Welch t-test (unequal variances, NaN-tolerant)
@@ -182,8 +182,14 @@ def _build_design(labels, groups):
 
 
 def _bh_adjust(p: np.ndarray) -> np.ndarray:
+    """BH over the finite p-values; NaN (non-estimable proteins) stays NaN."""
     from scipy import stats as _st
-    return _st.false_discovery_control(np.clip(p, 0.0, 1.0), method="bh")
+    p = np.asarray(p, dtype=float)
+    out = np.full_like(p, np.nan)
+    ok = np.isfinite(p)
+    if ok.any():
+        out[ok] = _st.false_discovery_control(np.clip(p[ok], 0.0, 1.0), method="bh")
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -263,29 +269,21 @@ def _de_deqms(adata, labels, groups, count_var, fit_method, **kwargs):
 # limma (Smyth 2004 moderated t, no count weighting)                          #
 # --------------------------------------------------------------------------- #
 def _de_limma(adata, labels, groups, **kwargs):
-    try:
-        from pydeqms import lm_fit, ebayes
-        from pydeqms.pipeline import _resolve_contrast
-    except ImportError as exc:
-        raise ImportError(
-            "method='limma' requires pydeqms (vendored limma.eBayes): "
-            "`pip install pydeqms`."
-        ) from exc
+    import warnings
+    import pylimma
 
-    X = adata.X.astype(float)
-    M = pd.DataFrame(
-        X.T, index=adata.var_names.astype(str), columns=adata.obs_names.astype(str),
-    )
-    design = pd.DataFrame(
-        _build_design(labels, groups),
-        index=adata.obs_names.astype(str),
-        columns=[f"group_{g}" for g in groups],
-    )
-    fit = lm_fit(M, design)
-    fit, _ = _resolve_contrast(fit, np.array([-1.0, 1.0]))
-    ebayes(fit)
+    X = np.asarray(adata.X, dtype=float)
+    design = _build_design(labels, groups)
+    with warnings.catch_warnings():
+        # zero-variance / non-estimable proteins divide by zero inside eBayes;
+        # limma returns NA for them too
+        warnings.simplefilter("ignore", RuntimeWarning)
+        fit = pylimma.lm_fit(X.T, design)
+        # contrast group1 - group0 (sorted groups ordering, as for DEqMS)
+        fit = pylimma.contrasts_fit(fit, np.array([[-1.0], [1.0]]))
+        fit = pylimma.ebayes(fit)
     res = pd.DataFrame({
-        "gene":      fit.protein_names,
+        "gene":      adata.var_names.astype(str),
         "logFC":     fit.coefficients[:, 0],
         "AveExpr":   fit.Amean,
         "t":         fit.t[:, 0],

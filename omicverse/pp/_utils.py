@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 import numba
 import numpy as np
 from scipy import sparse
-from sklearn.random_projection import sample_without_replacement
+# sklearn is imported at its single call site below.
 
 from ._compat import DaskArray, _CSMatrix, njit
 
@@ -176,6 +176,7 @@ def sample_comb(
     ] = "auto",
 ) -> NDArray[np.int64]:
     """Randomly sample indices from a grid, without repeating the same tuple."""
+    from sklearn.random_projection import sample_without_replacement
     idx = sample_without_replacement(
         np.prod(dims), nsamp, random_state=random_state, method=method
     )

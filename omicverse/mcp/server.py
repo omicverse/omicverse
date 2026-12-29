@@ -613,6 +613,86 @@ def _summarize_payload(payload: Any, max_value_len: int = 160) -> Any:
 # ---------------------------------------------------------------------------
 
 
+class _LocalHostHeaderGuard:
+    """Reject requests whose Host or Origin is not one this server is bound to.
+
+    The SDK enforces the same rule, but only inside StreamableHTTPSessionManager,
+    so it covers the tool endpoint and not the OAuth routes mounted beside it.
+    Those routes register clients and issue tokens, so they need the check at
+    least as much. Applied as raw ASGI so it runs before routing.
+    """
+
+    def __init__(self, app, allowed_hosts, allowed_origins):
+        self.app = app
+        self._hosts = [h.lower() for h in allowed_hosts]
+        self._origins = [o.lower() for o in allowed_origins]
+
+    @staticmethod
+    def _match(value, patterns) -> bool:
+        v = (value or "").strip().lower()
+        if not v:
+            return False
+        for pat in patterns:
+            if pat.endswith(":*"):
+                if v == pat[:-2] or v.startswith(pat[:-1]):
+                    return True
+            elif v == pat:
+                return True
+        return False
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+        headers = {k.decode("latin-1").lower(): v.decode("latin-1")
+                   for k, v in scope.get("headers", [])}
+        host = headers.get("host", "")
+        origin = headers.get("origin", "")
+        if not self._match(host, self._hosts) or (
+                origin and not self._match(origin, self._origins)):
+            logger.warning(
+                "MCP streamable-http: refused request with Host=%r Origin=%r",
+                host, origin,
+            )
+            body = b'{"error":"misdirected_request"}'
+            await send({"type": "http.response.start", "status": 421,
+                        "headers": [(b"content-type", b"application/json"),
+                                    (b"content-length", str(len(body)).encode())]})
+            await send({"type": "http.response.body", "body": body})
+            return
+        await self.app(scope, receive, send)
+
+
+def _is_loopback_host(host: str) -> bool:
+    """True when `host` only ever accepts connections from this machine."""
+    import ipaddress
+    h = (host or "").strip().lower()
+    if h in ("localhost", "localhost.localdomain"):
+        return True
+    if h in ("", "*", "0.0.0.0", "::"):
+        return False
+    try:
+        return ipaddress.ip_address(h.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def _local_transport_allowlists(host: str, port: int):
+    """Host and Origin allow-lists for a locally bound HTTP transport.
+
+    The MCP SDK only enforces these when they are supplied; its defaults leave
+    both unset, which lets a request name any host it likes.
+    """
+    names = ["127.0.0.1", "localhost", "[::1]"]
+    if host and host not in ("0.0.0.0", "::", "*") and host not in names:
+        names.append(host)
+    hosts, origins = [], []
+    for nm in names:
+        hosts += [nm, f"{nm}:{port}", f"{nm}:*"]
+        for scheme in ("http", "https"):
+            origins += [f"{scheme}://{nm}", f"{scheme}://{nm}:{port}", f"{scheme}://{nm}:*"]
+    return hosts, origins
+
+
 class RegistryMcpServer:
     """MCP server backed by the OmicVerse function registry.
 
@@ -2081,11 +2161,11 @@ class RegistryMcpServer:
         try:
             from mcp.server import Server
             from mcp.types import Tool, TextContent
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for MCP transport support. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
 
         server = Server("omicverse-registry")
 
@@ -2124,11 +2204,11 @@ class RegistryMcpServer:
         """Async entrypoint for stdio MCP transport."""
         try:
             from mcp.server.stdio import stdio_server
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for stdio transport. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
 
         server = self._build_sdk_server()
         self._apply_mcp_runtime_safeguards("stdio")
@@ -2172,15 +2252,28 @@ class RegistryMcpServer:
             from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
             from mcp.server.fastmcp.server import StreamableHTTPASGIApp
             from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+            from mcp.server.transport_security import TransportSecuritySettings
             from .local_oauth import LocalOAuthProvider, LOCAL_AUTH_SCOPES
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
-                "Streamable HTTP transport requires: mcp, uvicorn, and starlette. "
-                "Install them with: pip install mcp uvicorn starlette"
-            )
+                "Streamable HTTP transport requires: mcp (>=1.0,<2.0), uvicorn, and starlette. "
+                "Install them with: pip install 'mcp>=1.0,<2.0' uvicorn starlette"
+            ) from exc
 
         if not path.startswith("/"):
             path = "/" + path
+
+        # A non-loopback bind exposes every tool, local file reads included, to
+        # anything that can route to this port, and this transport's local OAuth
+        # provider approves clients rather than authenticating them.
+        if not _is_loopback_host(host):
+            raise ValueError(
+                f"Refusing to serve the MCP streamable-http transport on {host!r}: "
+                "it is not a loopback address, and the local OAuth provider "
+                "approves clients automatically rather than authenticating them. "
+                "Bind 127.0.0.1 (the default) and reach it through an SSH tunnel "
+                "or a reverse proxy that performs the authentication."
+            )
 
         server = self._build_sdk_server()
         self._apply_mcp_runtime_safeguards("streamable-http")
@@ -2200,7 +2293,15 @@ class RegistryMcpServer:
         )
         auth_provider = LocalOAuthProvider()
         token_verifier = auth_provider.build_token_verifier()
-        session_manager = StreamableHTTPSessionManager(app=server)
+        allowed_hosts, allowed_origins = _local_transport_allowlists(host, port)
+        session_manager = StreamableHTTPSessionManager(
+            app=server,
+            security_settings=TransportSecuritySettings(
+                enable_dns_rebinding_protection=True,
+                allowed_hosts=allowed_hosts,
+                allowed_origins=allowed_origins,
+            ),
+        )
         streamable_http_app = StreamableHTTPASGIApp(session_manager)
         resource_metadata_url = build_resource_metadata_url(resource_url)
         routes = [
@@ -2250,6 +2351,9 @@ class RegistryMcpServer:
             lifespan=lambda app: session_manager.run(),
         )
 
+        # Wrap the whole app, OAuth routes included, not only the tool route.
+        app = _LocalHostHeaderGuard(app, allowed_hosts, allowed_origins)
+
         logger.info(
             "MCP streamable-http transport ready on http://%s:%d%s",
             host,
@@ -2284,11 +2388,11 @@ def _validate_transport_dependencies(transport: str) -> None:
     if transport == "stdio":
         try:
             from mcp.server.stdio import stdio_server  # noqa: F401
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
                 "The 'mcp' package is required for stdio transport. "
-                "Install it with: pip install mcp"
-            )
+                "Install it with: pip install 'mcp>=1.0,<2.0'"
+            ) from exc
         return
 
     if transport == "streamable-http":
@@ -2296,11 +2400,11 @@ def _validate_transport_dependencies(transport: str) -> None:
             import uvicorn  # noqa: F401
             from starlette.applications import Starlette  # noqa: F401
             from mcp.server.fastmcp.server import StreamableHTTPASGIApp  # noqa: F401
-        except ImportError:
+        except ImportError as exc:
             raise ImportError(
-                "Streamable HTTP transport requires: mcp, uvicorn, and starlette. "
-                "Install them with: pip install mcp uvicorn starlette"
-            )
+                "Streamable HTTP transport requires: mcp (>=1.0,<2.0), uvicorn, and starlette. "
+                "Install them with: pip install 'mcp>=1.0,<2.0' uvicorn starlette"
+            ) from exc
 
 
 def main():

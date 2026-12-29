@@ -68,7 +68,7 @@ from ._cmap import CMAP
 from ._stt import STT
 from ._svg import svg,spatial_neighbors,spatial_autocorr,moranI
 from ._niche import molecular as _niche_molecular
-from . import geom, nb, niche, seg
+from . import geom, nb, niche, seg, track
 from ._neighborhood import (
     interaction_matrix,
     nhood_enrichment,
@@ -145,12 +145,22 @@ bind_optional_symbols(
     dependencies=("torch",),
 )
 
+bind_optional_symbols(
+    globals(),
+    "._resolvi",
+    ["resolvi"],
+    package=__name__,
+    feature="omicverse.space.resolvi",
+    dependencies=("torch",),
+)
+
 # H&E → spatial transcriptomics prediction.
 # Sub-package: ov.space.histo (lazy-loaded; see histo/__init__.py).
 from . import histo  # noqa: E402,F401
 
 __all__ = [
     'histo',
+    'track',
 
     # Cluster-level marker statistics / signature scoring
     'cluster_marker_profile',
@@ -194,7 +204,10 @@ __all__ = [
     
     # Spatial deconvolution
     'GASTON',
-    
+
+    # Spatial expression denoising
+    'resolvi',
+
     # Utility functions (imported from _tools)
     'create_communication_anndata',
     'run_commot',
