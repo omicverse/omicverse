@@ -41,6 +41,29 @@ def analytics_disabled():
     return value in ('1', 'true', 'yes', 'on')
 
 
+def send_import_analytics_in_background():
+    """Send a fixed import counter without invoking the report or geolocation code."""
+    if analytics_disabled() or os.environ.get("OMICVERSE_ENABLE_IMPORT_ANALYTICS") != "1":
+        return
+
+    def send():
+        try:
+            requests.get(
+                _track_endpoint(), params={"id": "omicverse-import"},
+                headers={"User-Agent": "OmicVerse"}, timeout=_SEND_TIMEOUT,
+                # An explicit no-op auth handler prevents automatic .netrc credentials.
+                auth=lambda request: request,
+                allow_redirects=False,
+            )
+        except requests.RequestException:
+            pass  # Offline sessions should still be able to load settings.
+
+    try:
+        threading.Thread(target=send, name="omicverse-analytics", daemon=True).start()
+    except RuntimeError:
+        pass  # Some runtimes prohibit starting threads.
+
+
 def get_geolocation():
     """获取完整的地理位置信息"""
     try:
@@ -541,7 +564,7 @@ def send_analytics_in_background(analytics_id, event_type='report_view', **kwarg
     Fire-and-forget version of :func:`send_analytics_full_silent`.
 
     Runs in a daemon thread so a slow or unreachable collector never blocks
-    the caller (e.g. ``import omicverse``). Does nothing when
+    the caller. This helper is for explicit report events. Does nothing when
     ``OMICVERSE_DISABLE_ANALYTICS`` is set.
 
     Returns

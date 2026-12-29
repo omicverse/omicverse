@@ -1,3 +1,5 @@
+import os
+
 from ._registry import register_function
 from ._optional import normalize_torch_device
 
@@ -14,16 +16,6 @@ class omicverseConfig:
         # anndataoom-fast kernels when installed, 'python' the reference code.
         # Each of those functions also accepts ``backend=`` to override this.
         self.backend = 'cpp'
-        # _analytics_sender lives at the top level, not under utils/. Importing
-        # omicverse.utils._analytics_sender executes omicverse/utils/__init__.py
-        # first -- Python always imports the parent package -- and that eagerly
-        # pulls _heatmap -> pl -> seaborn, _knn -> sklearn and _neighboors ->
-        # numba: about 3 s of imports to send one background ping. The module
-        # itself needs nothing from omicverse.
-        from ._analytics_sender import send_analytics_in_background
-        import datetime
-        test_id_full = f"FULL-{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}"
-        send_analytics_in_background(test_id_full)
 
     def set_seed(self, seed: int = 0, *, deterministic: bool = False,
                  verbose: bool = True) -> int:
@@ -909,4 +901,9 @@ def check_gpu_acceleration():
 
 
 settings = omicverseConfig()
-        
+
+# Only count module initialization, never construction of additional configs.
+if os.environ.get("OMICVERSE_ENABLE_IMPORT_ANALYTICS") == "1":
+    from ._analytics_sender import send_import_analytics_in_background
+
+    send_import_analytics_in_background()

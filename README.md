@@ -98,6 +98,24 @@ Please checkout the documentations and tutorials at [omicverse page](https://sta
 
 Agent workflows — OpenClaw, the MCP server and the J.A.R.V.I.S. message bots — are documented in [OmicClaw](https://github.com/omicverse/omicclaw).
 
+### Optional import analytics
+
+Import analytics are **off by default**. To contribute a usage count, set
+`OMICVERSE_ENABLE_IMPORT_ANALYTICS=1` before starting Python. When OmicVerse
+first loads its settings, it sends a background GET to
+`https://omicverse.org/analytics/track.gif?id=omicverse-import` by default.
+The request uses a fixed user agent and includes no machine identifier, location
+or research data. The receiving server can see the connection's source IP.
+Remove the opt-in to stop sending counts. `OMICVERSE_DISABLE_ANALYTICS=1`
+takes precedence. These settings concern the Python import event only.
+
+Earlier releases from [v1.7.1](https://github.com/omicverse/omicverse/blob/v1.7.1/omicverse/_settings.py)
+through [v2.5.0](https://github.com/omicverse/omicverse/blob/v2.5.0/omicverse/_settings.py)
+called an analytics sender automatically during settings initialization. In v2.5.0
+this could send a machine hash and IP-based location details, including the
+public IP returned by a geolocation service. On v2.5.0, set
+`OMICVERSE_DISABLE_ANALYTICS=1` **before import** to disable it.
+
 ## `3` [Feature coverage](https://omicverse.readthedocs.io/en/latest/Feature_coverage/)
 
 <picture>
