@@ -160,8 +160,9 @@ class CellOntologyMapper:
             🔌 API type: "openai", "anthropic", "ollama", "qwen", "ernie", "glm", "spark", "doubao", "custom_openai"
         api_key : str, optional
             🔐 API key
-        model : str
-            🧠 Model name. OpenAI defaults to gpt-5.6-terra. Set the model explicitly for other providers.
+        model : str, optional
+            🧠 OpenAI defaults to ``gpt-5.6-terra``. For other providers,
+            specify the model or deployment name supported by the endpoint.
         base_url : str, optional
             🌐 Custom API base URL (required for custom_openai and some domestic models)
         cache_file : str
@@ -548,13 +549,17 @@ class CellOntologyMapper:
         config = self.llm_config
         model = config["model"]
         params = dict(config.get("extra_params") or {})
-        modern = config["api_type"] == "openai" and model.startswith("gpt-5")
-        if modern:
-            # The completion budget includes reasoning tokens.
+        if config["api_type"] == "openai" and model.startswith("gpt-5"):
+            # Older openai 1.x clients accept these fields only via extra_body.
+            body = dict(params.get("extra_body") or {})
+            limit = body.pop("max_tokens", params.pop("max_tokens", limit))
+            body.setdefault("max_completion_tokens", params.pop("max_completion_tokens", limit))
+            if "reasoning_effort" in params:
+                body.setdefault("reasoning_effort", params.pop("reasoning_effort"))
             if model.startswith("gpt-5.6-terra"):
-                params.setdefault("reasoning_effort", "none")
-            limit = params.pop("max_tokens", limit)
-            params.setdefault("max_completion_tokens", limit)
+                # Reserve the small completion budget for the JSON response.
+                body.setdefault("reasoning_effort", "none")
+            params["extra_body"] = body
         else:
             params.setdefault("temperature", 0.1)
             if "max_completion_tokens" not in params:
@@ -4031,7 +4036,7 @@ print(f"Description: {cell_info.get('description', 'N/A')}")
 # mapper.setup_llm_expansion(
 #     api_type="openai",
 #     api_key="your_api_key",
-#     model="gpt-4",
+#     model="gpt-5.6-terra",
 #     base_url="https://api.openai-proxy.com/v1",  # 代理服务地址
 #     tissue_context="immune system"
 # )

@@ -353,7 +353,7 @@ class CellVote(object):
         clusters_key=None,
         cluster_markers=None,
         celltype_keys=[],
-        model="gpt-3.5-turbo",
+        model=None,
         base_url=None,
         species="human",
         organization="stomach",
@@ -372,8 +372,9 @@ class CellVote(object):
         celltype_keys : list, default=[]
             Candidate annotation columns in ``adata.obs`` used to build a
             candidate label set per cluster.
-        model : str, default='gpt-3.5-turbo'
-            Chat model used for final arbitration.
+        model : str, optional
+            Chat model used for final arbitration. OpenAI defaults to
+            ``gpt-5.6-terra``. Specify the model for other providers.
         base_url : str or None, default=None
             Optional custom API base URL.
         species : str, default='human'
@@ -391,6 +392,8 @@ class CellVote(object):
             Mapping from cluster ID to voted cell-type label.
         """
 
+        if model is None:
+            model = "gpt-5.6-terra" if provider == "openai" else "gpt-3.5-turbo"
         cluster_celltypes = {}
         adata = self.adata
         adata.obs["best_clusters"] = adata.obs[clusters_key]
@@ -462,14 +465,14 @@ class CellVote(object):
         "cluster_celltypes = {'0': ['T cell', 'B cell'], '1': ['NK', 'T cell']}",
         "cluster_markers = {'0': ['CD3D', 'IL7R'], '1': ['NKG7', 'GNLY']}",
         "result = ov.single.get_cluster_celltype(cluster_celltypes, cluster_markers,",
-        "                                        'human', 'PBMC', 'gpt-4', None, 'openai')",
+        "                                        'human', 'PBMC', 'gpt-5.6-terra', None, 'openai')",
         "# With custom API settings",
         "result = ov.single.get_cluster_celltype(cluster_celltypes, cluster_markers,",
         "                                        'mouse', 'Brain', 'qwen-plus',",
         "                                        'https://custom.api.com/v1', 'qwen')",
         "# With retry configuration",
         "result = ov.single.get_cluster_celltype(cluster_celltypes, cluster_markers,",
-        "                                        'human', 'Liver', 'gpt-3.5-turbo',",
+        "                                        'human', 'Liver', 'gpt-5.6-terra',",
         "                                        None, 'openai', timeout=60, max_retries=5)"
     ],
     related=["single.CellVote", "single.gptcelltype", "single.get_celltype_marker"]
