@@ -275,6 +275,12 @@ class OmicVerseLLMBackend:
         except (AttributeError, KeyError, ValueError, TypeError) as exc:
             logger.debug("normalize_model_id fallback for %r: %s", model, exc)
 
+        # TrustedRouter's own routes (e.g. ``trustedrouter/confidential``) keep
+        # their namespace; ``trustedrouter/<vendor>/<model>`` drops it.
+        if model.startswith("trustedrouter/"):
+            upstream = model[len("trustedrouter/"):]
+            return upstream if "/" in upstream else model
+
         for prefix in (
             "openai/", "google/", "anthropic/", "gemini/", "deepseek/",
             "minimax/", "moonshot/", "qianfan/", "synthetic/", "together/",

@@ -34,6 +34,7 @@ _PROVIDER_ORDER: List[str] = [
     "moonshot",
     "minimax",
     "together",
+    "trustedrouter",
     "deepseek",
     "qianfan",
     "xiaomi",
@@ -86,6 +87,13 @@ _PROVIDER_MODEL_CHOICES: Dict[str, List[str]] = {
         "together/zai-org/GLM-4.7",
         "together/deepseek-ai/DeepSeek-V3.1",
         "together/deepseek-ai/DeepSeek-R1",
+    ],
+    "trustedrouter": [
+        "trustedrouter/confidential",
+        "trustedrouter/z-ai/glm-5.3",
+        "trustedrouter/deepseek/deepseek-v4.1-flash",
+        "trustedrouter/moonshotai/kimi-k3.1-pro",
+        "trustedrouter/openai/gpt-oss-120b",
     ],
     "deepseek": [
         "deepseek-chat",

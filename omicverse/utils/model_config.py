@@ -231,6 +231,22 @@ register_provider(ProviderInfo(
 ))
 
 register_provider(ProviderInfo(
+    name="trustedrouter",
+    display_name="TrustedRouter",
+    base_url="https://api.trustedrouter.com/v1",
+    env_key="TRUSTEDROUTER_API_KEY",
+    wire_api=WireAPI.CHAT_COMPLETIONS,
+    model_prefixes=("trustedrouter/",),
+    models={
+        "trustedrouter/confidential": "Confidential route (TrustedRouter)",
+        "trustedrouter/z-ai/glm-5.3": "GLM 5.3 (TrustedRouter)",
+        "trustedrouter/deepseek/deepseek-v4.1-flash": "DeepSeek V4.1 Flash (TrustedRouter)",
+        "trustedrouter/moonshotai/kimi-k3.1-pro": "Kimi K3.1 Pro (TrustedRouter)",
+        "trustedrouter/openai/gpt-oss-120b": "GPT-OSS 120B (TrustedRouter)",
+    },
+))
+
+register_provider(ProviderInfo(
     name="xai",
     display_name="Grok",
     base_url="https://api.x.ai/v1",

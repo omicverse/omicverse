@@ -130,6 +130,12 @@ MODEL_CONTEXT_WINDOWS: Dict[str, int] = {
     "together/moonshotai/Kimi-K2.5": 128_000,
     "together/deepseek-ai/DeepSeek-V3.1": 128_000,
     "together/deepseek-ai/DeepSeek-R1": 128_000,
+    # -- TrustedRouter --------------------------------------------------------
+    "trustedrouter/confidential": 128_000,
+    "trustedrouter/z-ai/glm-5.3": 1_000_000,
+    "trustedrouter/deepseek/deepseek-v4.1-flash": 1_000_000,
+    "trustedrouter/moonshotai/kimi-k3.1-pro": 1_000_000,
+    "trustedrouter/openai/gpt-oss-120b": 128_000,
     # -- xAI / Grok -----------------------------------------------------------
     "xai/grok-beta": 128_000,
     "xai/grok-2": 128_000,
